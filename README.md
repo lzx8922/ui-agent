@@ -249,8 +249,7 @@ ui-agent/
 │  ├─ scripts/bump_version.py      版本号同步脚本（3 处）
 │  └─ workflows/
 │     ├─ ci.yml                    每次 push / PR 跑测试
-│     ├─ release.yml               机器人自动打 tag、建 Release、上传 zip
-│     └─ dependabot-auto-merge.yml 可选：Dependabot 补丁升级自动合并
+│     └─ release.yml               机器人自动打 tag、建 Release、上传 zip
 ├─ scripts/
 │  ├─ run.py                 统一入口（CLI + mcp 子命令）
 │  ├─ mcp_server.py          stdio MCP 服务器
