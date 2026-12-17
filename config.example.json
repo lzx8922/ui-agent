@@ -1,0 +1,11 @@
+{
+  "screen": "auto",
+  "auto_switch": true,
+  "occupy_idle_ms": 5000,
+  "auto_move": true,
+  "yield_ms": 350,
+  "yield_wait_ms": 1200,
+  "restore_focus": true,
+  "restore_cursor": true,
+  "uia_only": false
+}

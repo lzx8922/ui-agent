@@ -1,0 +1,33 @@
+name: dependabot-auto-merge
+
+# 可选：让 Dependabot 的补丁级（patch）依赖 PR 自动合并。
+# 前提（在仓库 Settings 里打开）：
+#   - General -> Pull Requests -> Allow auto-merge
+#   - 建议给 main 配 Branch protection / Ruleset，要求状态检查 "test" 通过（否则会自动立即合并）
+# 只在版本更新类型为 semver-patch 时触发自动合并；minor/major 留给人工 review。
+# 用 pull_request_target 仅读取 PR 元数据、不检出 PR 代码；如果不需要该自动化，直接删掉本文件即可。
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@v2
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge for patch updates
+        if: steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"

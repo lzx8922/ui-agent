@@ -1,0 +1,33 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile check
+        run: python -m compileall -q scripts
+
+      - name: Auto-switch logic tests (synthetic, no dual monitor needed)
+        run: python scripts/tests/test_autoswitch.py
+
+      - name: CLI smoke test
+        run: |
+          python scripts/run.py --version
+          python scripts/run.py windows

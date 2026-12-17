@@ -1,0 +1,295 @@
+# ui-agent
+
+[![tests](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/lzx8922/ui-agent)](https://github.com/lzx8922/ui-agent/releases)
+
+**让 AI 智能体直接「读懂」Windows 界面，而不是靠截图猜坐标。**
+
+`ui-agent` 基于 Windows 自带的 **UI Automation（UIA）** 无障碍接口：把任意桌面程序的控件树读成紧凑文本，
+再按控件名、角色、自动化 ID 或路径执行操作。它同时是一个 **Agent Skill**（可装入 Claude Code、Codex CLI、
+opencode、Cursor、WorkBuddy 等宿主）和一个独立的 **命令行工具 / MCP 服务器**。
+
+```
+$ python scripts/run.py tree -w "记事本" -d 4 --compact
+window='记事本' hwnd=0x00010680 pid=2348 nodes=152 walk=982ms
+#0 Pane '记事本'
+  #1 TitleBar '记事本'
+    #3 Button '最小化'
+    #4 Button '最大化'
+  #7 Document '文本编辑器'
+  #9 MenuBar ''
+    #10 MenuItem '文件'
+
+$ python scripts/run.py act -w "记事本" --name "最大化" --action click
+click -> Button '最大化' : invoked
+```
+
+## 为什么不用截图
+
+| | 截图 + 视觉模型 | ui-agent（UIA 文本树） |
+|---|---|---|
+| 坐标 | 模型估算，常有几十像素偏差 | 系统给出的精确矩形 |
+| 文字 | 依赖 OCR，小字/艺术字会错 | 控件原始文本，一字不差 |
+| 状态 | 只能“看颜色” | `[checked]` `[disabled]` `[focus]` 等硬属性 |
+| 操作 | 模拟鼠标，受遮挡/DPI/滚动影响 | 优先调用控件自身的 Invoke / Value / Toggle pattern，后台窗口也能生效 |
+| 成本 | 每步一张图 | 一次调用几百 token，纯文本 |
+
+适用场景：**没有 API、没有 CLI 的桌面软件**（Win32、WinUI、UWP、WPF、WinForms、Electron 外壳、
+部分 Qt 程序等）；填表、点按钮、等弹窗、读结果、批量操作。网页内部 DOM 操作请直接用 CDP / Playwright。
+
+## 功能特性
+
+- **读界面**：`windows` 列顶层窗口；`tree` 输出带索引的控件树；`find` 按文字/角色/automation id 搜索；`diff` 比较前后快照；`watch` 轮询界面增量变化。
+- **操作控件**：`act` 支持 `click` / `focus` / `toggle` / `expand` / `collapse` / `setvalue` / `info`，**pattern 优先**，只有控件不支持 pattern 时才退回坐标点击。
+- **键鼠输入**：`type` 使用 Unicode `SendInput` 注入中文/符号/换行，不写剪贴板；`key` 支持 `^s`、`%{F4}`、`{ENTER}`、`+{TAB}` 等写法。
+- **多屏隔离与自动切换（v1.2）**：
+  - Per-Monitor v2 DPI 感知，混合缩放多屏下坐标仍是物理像素；
+  - 目标窗口限制在「自动化屏」内；用户自己的窗口不会被跨屏搬移（目标在另一块屏时本次跟随它所在的屏）；
+  - 物理键鼠前先等用户空闲，操作后还原光标和原前台窗口；`--uia-only` 严格模式零键鼠注入；
+  - **自动切换**：偏好屏被用户占用（全屏视频、视频播放器窗口、前台用户窗口）时自动改用另一块屏，解除后自动切回；两块都忙则让路（退出码 3）。自动切换模式下**不搬用户窗口**——目标在另一块屏就跟随过去。
+- **MCP 服务器**：stdio JSON-RPC，暴露 9 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
+- **Agent Skill**：根目录 `SKILL.md` 是给智能体看的操作手册与命令参考，`scripts/install.ps1` 一条命令用目录联接装到各宿主。
+- **轻量依赖**：Python 标准库 + `comtypes`，无网络、无后台服务、无遥测。
+
+## 环境要求
+
+- **Windows 10 1703+ / Windows 11**（使用 Per-Monitor v2 DPI 感知；Windows 10 更早版本会降级）
+- **Python 3.9+**
+- `comtypes>=1.4`（首次运行会自动生成 UIA 类型库缓存）
+- 安装/引导脚本：Windows PowerShell 5.1 或 PowerShell 7
+
+## 快速开始
+
+```powershell
+git clone https://github.com/lzx8922/ui-agent.git
+cd ui-agent
+python -m pip install -r requirements.txt
+
+# 环境自检：能列出窗口就是可用
+python scripts\run.py windows
+python scripts\run.py --version
+```
+
+首次调用会有 1~3 秒的 comtypes 类型库生成开销，之后走缓存。
+
+一键引导脚本（自动找 Python、补装 comtypes、跑冒烟测试；加 `-SelfTest` 会弹出一个演示窗口做端到端自测）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfTest
+```
+
+## 常用命令
+
+```powershell
+# 标准循环：找窗口 -> 读树 -> 定位 -> 动作 -> 验证
+python scripts\run.py windows
+python scripts\run.py tree -w "记事本" -d 4 --compact
+python scripts\run.py find "保存" -w "记事本" --role Button
+python scripts\run.py act -w "记事本" --name "最大化" --action click
+python scripts\run.py tree -w "记事本" -d 4 --compact
+
+# 写输入框 / 勾选 / 展开菜单
+python scripts\run.py act -w "登录" --name "用户名" --action setvalue --text "alice"
+python scripts\run.py act -w "登录" --name "记住密码" --action toggle
+python scripts\run.py act -w "主窗口" --name "文件" --action expand
+
+# 输入文字与快捷键（隔离模式下会等用户空闲、切前台、事后还原焦点）
+python scripts\run.py type "一段中文"
+python scripts\run.py key "^s"
+python scripts\run.py key "%{F4}"
+
+# 启动并等待窗口 / 切前台 / 比较快照 / 盯变化
+python scripts\run.py launch notepad.exe -w "记事本"
+python scripts\run.py activate -w "标题"
+python scripts\run.py diff a.json b.json
+python scripts\run.py watch -w "标题" --interval 0.5
+
+# 双屏隔离与自动切换
+python scripts\run.py screen
+python scripts\run.py screen --set auto
+python scripts\run.py screen --auto-switch on
+python scripts\run.py windows --on-screen
+```
+
+完整参数、输出格式、边界情况见 [`references/commands.md`](references/commands.md)；
+实战坑位见 [`references/pitfalls.md`](references/pitfalls.md)。
+
+**退出码**：`0` 成功；`1` 运行时错误；`2` 缺依赖 / 参数错误；`3` 围栏让路（未执行，可稍后重试）；`130` 中断。
+
+## 作为 Agent Skill 安装
+
+`SKILL.md` 所在目录即 skill 根目录。用脚本把本仓库链接到各宿主的 skills 目录（junction，**改一份所有宿主同步**）：
+
+```powershell
+# 默认链接到所有已安装的宿主：workbuddy / opencode / claude / codex / cursor（未安装的自动跳过）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+
+# 只装指定宿主
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets claude,codex,opencode
+
+# 宿主不认 junction 时改成复制
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets cursor -Copy
+
+# 摘掉链接（只删链接，不删源文件）
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets codex -Remove
+```
+
+| 宿主 | 默认技能目录 |
+|---|---|
+| WorkBuddy | `%USERPROFILE%\.workbuddy\skills\ui-agent` |
+| opencode | `%USERPROFILE%\.config\opencode\skills\ui-agent` |
+| Claude Code | `%USERPROFILE%\.claude\skills\ui-agent` |
+| Codex CLI | `%USERPROFILE%\.codex\skills\ui-agent` |
+| Cursor | `%USERPROFILE%\.cursor\skills\ui-agent` |
+
+装完**新开一个会话**（宿主一般在启动时扫描 skills）。也可以手工把整个仓库复制到对应目录并命名为 `ui-agent`。
+
+## 作为 MCP 服务器挂载
+
+```json
+{
+  "mcpServers": {
+    "uiagent": {
+      "command": "python",
+      "args": ["-X", "utf8", "C:/Users/you/ui-agent/scripts/run.py", "mcp"]
+    }
+  }
+}
+```
+
+工具：`ui_windows` `ui_tree` `ui_find` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`。
+各宿主的配置位置、opencode 的数组式 `command`、TOML 写法与验证方法见 [`references/mcp-setup.md`](references/mcp-setup.md)。
+
+## 配置
+
+配置文件：`%USERPROFILE%\.uiagent\config.json`（可用环境变量 `UIAGENT_CONFIG` 改路径）。
+示例见 [`config.example.json`](config.example.json)；不建文件则使用默认值：
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `screen` | `null` | 屏幕隔离开关：`null` 关闭；`"auto"` = 偏好非主屏；`"primary"` / `"secondary"` / `"1"` / `"2"` 指定偏好屏 |
+| `auto_switch` | `true` | 自动切换：偏好屏被用户占用时临时改用另一块屏，解除后自动切回 |
+| `occupy_idle_ms` | `5000` | 真实用户输入在该毫秒内算「正在使用某块屏」 |
+| `auto_move` | `true` | 固定屏模式下目标窗口不在偏好屏时自动搬过去；自动切换模式只搬自动化自己的窗口，不搬用户窗口 |
+| `yield_ms` | `350` | 距最近真实用户输入小于该值就让路 |
+| `yield_wait_ms` | `1200` | 让路最多等待时间，超时返回退出码 3 |
+| `restore_focus` | `true` | 物理键鼠操作后还原原前台窗口 |
+| `restore_cursor` | `true` | 坐标点击后还原光标位置 |
+| `uia_only` | `false` | 严格模式：禁用一切键鼠注入，只走 UIA pattern |
+
+运行时状态存同目录 `runtime.json`：`owned_windows` / `owned_pids`（自动化操作过的窗口与拉起的进程，TTL 12 小时）、
+`last_self_input`（自己注入键鼠的时间戳，用于区分真实用户输入）。可随时删除，会自动重建。
+
+CLI 支持临时覆盖：`--screen auto|primary|1|2|off`、`--no-switch`、`--occupy-ms N`、`--uia-only`、`--no-yield`、
+`--yield-ms N`、`--wait-ms N`、`--no-move`、`--keep-cursor`、`--no-restore-focus`。
+
+### 双屏隔离与自动切换速览
+
+```powershell
+python scripts\run.py screen                      # 看显示器、偏好屏、当前生效屏、占用原因
+python scripts\run.py screen --set auto           # 偏好非主屏 + 自动切换
+python scripts\run.py screen --set primary        # 偏好主屏 + 自动切换
+python scripts\run.py screen --off                # 关闭隔离
+python scripts\run.py screen --auto-switch off    # 固定用偏好屏，不自动切换
+python scripts\run.py screen --set-occupy-ms 5000 # 调「正在使用」判定阈值
+```
+
+**自动切换判定**（每次调用前实时计算）：偏好屏出现以下任一情况即视为被用户占用 → 改用另一块屏：
+1. 有非自动化的全屏窗口（覆盖显示器面积 ≥ 97%：全屏视频 / 游戏 / F11）；
+2. 有视频播放器窗口（PotPlayer / VLC / MPV / MPC / Bilibili / 爱奇艺 / 腾讯视频 / 优酷 / 抖音）；
+3. 当前前台窗口是偏好屏上的用户窗口。
+
+占用解除后下次调用自动切回偏好屏；若另一块屏同时也有近期真实输入（光标/前台在那边）或全屏，则判定
+「两块屏都忙」→ 本次不执行，退出码 3。仅光标扫过不算占用，不会来回跳屏。
+
+**不搬用户窗口**：自动切换模式下用户自己打开的窗口（浏览器等）永远不会被搬到自动化屏——目标窗口在另一块屏时，
+本次调用改为「跟随目标窗口」，把围栏临时套到那块屏（stderr 提示）。只有 `launch` 拉起的窗口 / 固定屏模式（`--no-switch`）才会搬。
+
+## 测试
+
+```powershell
+# 自动切换 / 占用判定逻辑自测：合成数据，不需要真实双屏，CI 可跑
+python scripts\tests\test_autoswitch.py
+
+# 端到端自测：会弹出一个原生 Win32 演示窗口并自动关闭
+python scripts\tests\selftest.py
+```
+
+## 已知限制
+
+- **Windows 每个登录会话只有一个鼠标指针、一套键盘、一个前台焦点**。本工具通过 UIA pattern 优先、
+  屏幕围栏、操作后还原焦点/光标来把干扰降到最低，但不存在第二套独立键鼠。
+- **UIPI 权限隔离**：管理员权限的程序（任务管理器、UAC 弹窗等）需要以管理员身份运行本工具才能读取。
+- **Chromium/Electron 默认只暴露外壳**：网页内部控件需以 `--force-renderer-accessibility` 启动或使用 CDP/Playwright。
+- **自绘界面（DirectX 游戏等）没有 UIA 树**：只能改用截图方案或程序自带快捷键。
+- **自动切换是启发式**：基于全屏窗口、常见播放器进程名、前台窗口与输入活动；小众播放器可能识别不到，
+  可用 `--no-switch` / `--auto-switch off` 手动控制。
+- 仅在 **Windows 10/11 桌面会话** 下工作，不支持无桌面的服务会话或 Linux/macOS。
+
+## 隐私
+
+- 本工具**不联网、不上传任何数据、无遥测**。
+- `runtime.json` 仅在本机记录窗口句柄、进程号、标题摘要（前 80 字符）与时间戳，用于避免把自动化窗口当成用户窗口；可随时删除。
+- 输入的文本只通过本机 `SendInput` 注入当前焦点控件，不经过剪贴板（仅当 SendInput 被拦截时才回退剪贴板粘贴）。
+
+## 目录结构
+
+```
+ui-agent/
+├─ SKILL.md                  Agent Skill 入口（给模型看的操作手册）
+├─ README.md / README_EN.md  项目说明（中文 / English）
+├─ LICENSE                   MIT
+├─ CHANGELOG.md / CONTRIBUTING.md
+├─ config.example.json       配置模板
+├─ requirements.txt
+├─ .github/
+│  ├─ dependabot.yml               Dependabot 每周检查 pip / actions 依赖并提 PR
+│  ├─ scripts/bump_version.py      版本号同步脚本（3 处）
+│  └─ workflows/
+│     ├─ ci.yml                    每次 push / PR 跑测试
+│     ├─ release.yml               机器人自动打 tag、建 Release、上传 zip
+│     └─ dependabot-auto-merge.yml 可选：Dependabot 补丁升级自动合并
+├─ scripts/
+│  ├─ run.py                 统一入口（CLI + mcp 子命令）
+│  ├─ mcp_server.py          stdio MCP 服务器
+│  ├─ force_foreground.py    强制前台（绕前台锁定）
+│  ├─ bootstrap.ps1          环境引导
+│  ├─ install.ps1            多宿主安装
+│  ├─ tests/                 自测
+│  └─ uiagent/               核心代码（uia.py / actions.py / screen.py / render.py / cli.py）
+└─ references/               commands.md / mcp-setup.md / pitfalls.md
+```
+
+## 自动更新与发版（GitHub 机器人）
+
+仓库已经带好 4 个 GitHub Actions 自动化，不需要第三方 App 或 PAT，全部使用内置 `GITHUB_TOKEN`：
+
+| 机器人 | 触发 | 做什么 |
+|---|---|---|
+| **CI**（`ci.yml`） | push / PR | Windows 下 Python 3.9/3.12 编译检查、自测、CLI 冒烟 |
+| **Dependabot**（`dependabot.yml`） | 每周一 08:00 | 检查 `requirements.txt` 与 Actions 版本，自动开升级 PR（CI 会跑） |
+| **auto-merge**（`dependabot-auto-merge.yml`，可选） | Dependabot PR | patch 级依赖升级自动排队合并（需在设置里打开 Allow auto-merge） |
+| **Release 机器人**（`release.yml`） | push main / 手动触发 | 版本号未打 tag 时：跑测试 → `git archive` 打 zip → 建 tag → 创建 GitHub Release 并附 zip + 自动 release notes |
+
+**发布新版本（两种方式）**：
+
+1. 手动触发（推荐）：仓库 `Actions` → `release` → `Run workflow` → 选择 `patch` / `minor` / `major` →
+   机器人自动改 `scripts/uiagent/__init__.py`、`scripts/mcp_server.py`、`SKILL.md` 三处版本号，
+   以 `github-actions[bot]` 身份提交 `chore(release): vX.Y.Z` 并推送，然后测试、打 tag、建 Release。
+2. 本地发版：自己把三处版本号改好并 push 到 `main`，机器人发现 `vX.Y.Z` 还没 tag 就自动完成后续。
+
+**一次性设置（Settings）**：
+- `Settings → Actions → General → Workflow permissions` 选 **Read and write permissions**（否则打 tag/建 Release 会 403）。
+- 可选：`Settings → General → Pull Requests → Allow auto-merge`，并给 `main` 配规则集要求 `test (3.9)` / `test (3.12)` 检查通过。
+- 若 `main` 开了分支保护阻止机器人直推：给 GitHub Actions 加 bypass，或改为本地改版本号再 push（方式 2）。
+- 流程源码与注释见 `.github/workflows/release.yml` 与 `.github/scripts/bump_version.py`；可用
+  `python .github/scripts/bump_version.py patch --dry-run` 在本地预览版本号改动。
+
+## 参与贡献
+
+欢迎提 issue / PR。提交前请先跑 `scripts\tests\test_autoswitch.py`；细节见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+
+## 许可证
+
+MIT，见 [`LICENSE`](LICENSE)。
+
