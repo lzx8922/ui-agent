@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """Windows UI Automation 访问层。
 
 核心思路和 macOS 的 Accessibility（AXUIElement）一样：不截图、不做 OCR，

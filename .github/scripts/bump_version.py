@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """Bump (or set) the ui-agent version in every versioned file.
 
 Usage:
