@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """端到端自测：起一个原生 Win32 演示窗口，然后用本工具读它、点它、验证结果。
 
 跑法（在 ui-agent 目录里）：

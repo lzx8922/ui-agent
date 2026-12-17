@@ -239,6 +239,8 @@ ui-agent/
 ├─ SKILL.md                  Agent Skill 入口（给模型看的操作手册）
 ├─ README.md / README_EN.md  项目说明（中文 / English）
 ├─ LICENSE                   MIT
+├─ NOTICE.md                版权、禁止抄袭、灵感来源与引用声明
+├─ CITATION.cff             学术引用信息（GitHub「Cite this repository」）
 ├─ CHANGELOG.md / CONTRIBUTING.md
 ├─ config.example.json       配置模板
 ├─ requirements.txt
@@ -260,30 +262,42 @@ ui-agent/
 └─ references/               commands.md / mcp-setup.md / pitfalls.md
 ```
 
-## 自动更新与发版（GitHub 机器人）
+## 同类项目与差异
 
-仓库已经带好 4 个 GitHub Actions 自动化，不需要第三方 App 或 PAT，全部使用内置 `GITHUB_TOKEN`：
+「把界面读成无障碍树给智能体用」并非本项目首创，下面这些项目同样在探索，感谢它们：
 
-| 机器人 | 触发 | 做什么 |
+| 项目 | 形态 | 与本项目的区别 |
 |---|---|---|
-| **CI**（`ci.yml`） | push / PR | Windows 下 Python 3.9/3.12 编译检查、自测、CLI 冒烟 |
-| **Dependabot**（`dependabot.yml`） | 每周一 08:00 | 检查 `requirements.txt` 与 Actions 版本，自动开升级 PR（CI 会跑） |
-| **auto-merge**（`dependabot-auto-merge.yml`，可选） | Dependabot PR | patch 级依赖升级自动排队合并（需在设置里打开 Allow auto-merge） |
-| **Release 机器人**（`release.yml`） | push main / 手动触发 | 版本号未打 tag 时：跑测试 → `git archive` 打 zip → 建 tag → 创建 GitHub Release 并附 zip + 自动 release notes |
+| [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | MCP 服务器，UIA + 可选截图 | 本项目是 CLI + MCP + Agent Skill 三合一；多了双屏隔离/自动切换与物理键鼠礼让还原 |
+| [microsoft/UFO](https://github.com/microsoft/UFO) | 微软 Windows GUI Agent 研究框架 | 本项目更轻量：Python 标准库 + comtypes，无模型、无遥测 |
+| [shanselman/FlaUI-MCP](https://github.com/shanselman/FlaUI-MCP) · [sbroenne/mcp-windows](https://github.com/sbroenne/mcp-windows) | C# / UIA 的 MCP 服务器 | 本项目为 Python，单一入口同时是 CLI 与 Skill |
+| [AmrDab/clawdcursor](https://github.com/AmrDab/clawdcursor) | 跨平台（无障碍 + OCR）MCP | 本项目专注 Windows UIA，不依赖 OCR / 视觉 |
+| [pywinauto](https://github.com/pywinauto/pywinauto) · [Python-UIAutomation-for-Windows](https://github.com/yinkaisheng/Python-UIAutomation-for-Windows) | UIA 底层 Python 库 | 本项目不依赖这些封装，直接用 comtypes 调 UIA，带 pattern 优先与屏幕围栏 |
+| [bytedance/UI-TARS-desktop](https://github.com/bytedance/UI-TARS-desktop) | 截图 + 视觉模型路线 | 不同路线：不靠看图，不消耗视觉 token |
 
-**发布新版本（两种方式）**：
+本项目的代码为自行编写，**没有复制上述项目的源代码**；运行时依赖只有 Python 标准库与 `comtypes`（MIT）。
 
-1. 手动触发（推荐）：仓库 `Actions` → `release` → `Run workflow` → 选择 `patch` / `minor` / `major` →
-   机器人自动改 `scripts/uiagent/__init__.py`、`scripts/mcp_server.py`、`SKILL.md` 三处版本号，
-   以 `github-actions[bot]` 身份提交 `chore(release): vX.Y.Z` 并推送，然后测试、打 tag、建 Release。
-2. 本地发版：自己把三处版本号改好并 push 到 `main`，机器人发现 `vX.Y.Z` 还没 tag 就自动完成后续。
+## 灵感来源与致谢
 
-**一次性设置（Settings）**：
-- `Settings → Actions → General → Workflow permissions` 选 **Read and write permissions**（否则打 tag/建 Release 会 403）。
-- 可选：`Settings → General → Pull Requests → Allow auto-merge`，并给 `main` 配规则集要求 `test (3.9)` / `test (3.12)` 检查通过。
-- 若 `main` 开了分支保护阻止机器人直推：给 GitHub Actions 加 bypass，或改为本地改版本号再 push（方式 2）。
-- 流程源码与注释见 `.github/workflows/release.yml` 与 `.github/scripts/bump_version.py`；可用
-  `python .github/scripts/bump_version.py patch --dry-run` 在本地预览版本号改动。
+- **灵感来源**：最初的想法来自苹果 macOS / iOS 上面向视障用户的**无障碍设备树**——读屏软件（VoiceOver）并不“看”屏幕，
+  而是把界面读成一棵带角色、名称、状态的结构化树，让盲人用户也能精确操作电脑。我们想：AI 智能体读界面也应该走同一条路，
+  于是把 Windows 的 UI Automation 无障碍树做成紧凑文本 + 按名称/角色/自动化 ID 稳定定位，而不是让模型对着截图猜坐标。
+- **致谢**：感谢 Windows UI Automation 与 Python 开源社区（pywinauto、Python-UIAutomation-for-Windows、
+  Windows-MCP 等）在桌面自动化上的探索；本项目 `scripts/` 为独立实现，运行只依赖 Python 标准库与 `comtypes`。
+
+## 引用与版权声明
+
+- **版权**：Copyright © 2026 lzx8922。本项目以 [MIT License](LICENSE) 开源，你可以自由使用、修改、分发（包括商业用途），
+  但**必须保留原始版权声明与许可证文本**（见 [`LICENSE`](LICENSE) 与 [`NOTICE.md`](NOTICE.md)）。
+- **禁止抄袭**：不得删除、隐藏或改写署名/版权信息后，把本项目的代码、文档或核心设计（UIA 文本树定位、
+  双屏隔离与自动切换、物理键鼠礼让与还原等）整体或改头换面后声称为自己的原创作品，用于论文发表、竞赛、
+  项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
+- **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
+
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.2.0) [Computer software]. https://github.com/lzx8922/ui-agent
+
+- **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
+  发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。
 
 ## 参与贡献
 
@@ -291,5 +305,5 @@ ui-agent/
 
 ## 许可证
 
-MIT，见 [`LICENSE`](LICENSE)。
+MIT，见 [`LICENSE`](LICENSE)。版权、禁止抄袭与灵感来源见 [`NOTICE.md`](NOTICE.md)，学术引用格式见 [`CITATION.cff`](CITATION.cff)。
 

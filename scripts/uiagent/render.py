@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """把 UIA 节点树渲染成模型友好的文本 / JSON。
 
 文本格式是这套东西的价值所在：一棵窗口树压缩成几十行纯文本，

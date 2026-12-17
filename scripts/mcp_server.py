@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """把 uiagent 包成一个 MCP 服务器（stdio，换行分隔 JSON-RPC）。
 
 挂上之后，智能体就能直接「读界面 / 点控件」，不用截图。宿主配置示例（JSON）：
