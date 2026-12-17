@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 # ui-agent skill bootstrap (ASCII-only output on purpose:
 # Windows PowerShell 5.1 mis-decodes UTF-8 without BOM, so keep this file ASCII).
 #

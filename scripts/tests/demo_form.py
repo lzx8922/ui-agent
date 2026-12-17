@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """演示窗口：纯 ctypes 手搓的原生 Win32 窗口，专门给自测当靶子。
 
 为什么不用 tkinter：Tk 的控件不是独立 HWND，UIA 树里几乎是空的；

@@ -268,7 +268,7 @@ user32.AttachThreadInput(tid_me, tid_fg, False)  # 一定要解挂
   Per-Monitor v2（`SetProcessDpiAwarenessContext(-4)`），高缩放屏会被系统虚拟化成
   逻辑坐标（缩放 150% 时坐标差 1.5 倍），和 UIA 的物理矩形对不上，点过去就偏。
   本工具在入口（`run.py` / `cli.main` / `mcp_server.py`）已声明；自己写 ctypes 调 UIA 也要先声明。
-- **副屏在主屏上方/左方时坐标是负的**（例如主屏 `(0,0)-(1920,1080)`，上方副屏可能从 `(-302,-1600)` 开始）。
+- **副屏在主屏上方/左方时坐标是负的**（例如主屏 `(0,0)-(1920,1080)`，正上方的副屏可能从 `(-320,-1440)` 这样的负坐标开始）。
   负坐标传给 `SetWindowPos`/`SetCursorPos` 合法；不要自己 `max(0, x)` 把它夹回主屏。
 - **窗口最大化时搬屏**：先 `SW_RESTORE` → `SetWindowPos` → `SW_MAXIMIZE`；
   只 `SetWindowPos` 不动最大化窗口，会弹回原屏。

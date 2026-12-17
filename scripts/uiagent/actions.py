@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """对界面元素执行动作：点击、输入、勾选、激活窗口。
 
 优先级永远是「走 UIA pattern 而不是模拟鼠标」：

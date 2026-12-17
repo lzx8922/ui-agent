@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """命令行入口。一次调用做完一件事，方便脚本和智能体循环调用。"""
 from __future__ import annotations
 

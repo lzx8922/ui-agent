@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """双屏隔离：把自动化限定在一块屏幕上，尽量不打扰用户正在用的另一块屏幕。
 
 Windows 的客观限制（必须先说明，写代码也绕不过）：
