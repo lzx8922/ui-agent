@@ -138,19 +138,6 @@ python scripts\tests\test_autoswitch.py   # pure-logic tests on synthetic monito
 python scripts\tests\selftest.py          # end-to-end test with a native demo window (needs a desktop session)
 ```
 
-## GitHub automation (bots)
-
-Included workflows (all use the built-in `GITHUB_TOKEN`, no third-party app or PAT required):
-
-- `ci.yml` — runs compile check, auto-switch tests and CLI smoke test on every push / PR.
-- `dependabot.yml` — weekly PRs for `requirements.txt` and GitHub Actions updates.
-- `dependabot-auto-merge.yml` — optional: queue patch-level Dependabot PRs for auto-merge.
-- `release.yml` — on push to `main` (or manual `Run workflow` with `patch` / `minor` / `major`):
-  bumps the version in `__init__.py` / `mcp_server.py` / `SKILL.md` as `github-actions[bot]`,
-  runs tests, builds `ui-agent-<version>.zip`, creates tag `v<version>` and a GitHub Release with generated notes.
-
-Enable `Settings → Actions → General → Workflow permissions → Read and write permissions` once after creating the repo.
-
 ## Limitations
 
 - Windows has **one cursor, one keyboard, one foreground focus per session**. This tool minimizes interference
@@ -164,6 +151,28 @@ Enable `Settings → Actions → General → Workflow permissions → Read and w
 
 No network access, no telemetry. `runtime.json` stays local and only stores window handles, PIDs, truncated titles, and timestamps.
 
+## Inspiration & Acknowledgements
+
+- **Inspiration**: the idea started from Apple's macOS / iOS **accessibility tree for blind users** — a screen reader
+  (VoiceOver) does not "look" at the screen; it reads the UI as a structured tree of roles, names and states so that
+  blind users can operate a computer precisely. AI agents should read the UI the same way, so we turned Windows
+  UI Automation into compact text plus stable targeting by name / role / automation id instead of guessing pixels from screenshots.
+- **Thanks**: to the Windows UI Automation and Python open-source community (pywinauto,
+  Python-UIAutomation-for-Windows, Windows-MCP and others) for exploring desktop automation. The `scripts/` here are an
+  independent implementation that only depends on the Python standard library and `comtypes`.
+
+## Citation & Copyright
+
+- **Copyright**: © 2026 lzx8922. Released under the [MIT License](LICENSE); you may use, modify and redistribute it
+  (including commercially) **provided you keep the original copyright notice and license text** (see `LICENSE` and [`NOTICE.md`](NOTICE.md)).
+- **No plagiarism**: do not strip or rewrite attribution / copyright notices and present this project — its code,
+  docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and
+  restoration) — as your own original work for papers, competitions, project applications or software-copyright registration.
+  Link back to this repository when you reference it.
+- **Cite**: use GitHub's "Cite this repository" (`CITATION.cff`) or:
+
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.2.0) [Computer software]. https://github.com/lzx8922/ui-agent
+
 ## Contributing & License
 
-PRs and issues are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md). Licensed under the MIT License — see [`LICENSE`](LICENSE).
+PRs and issues are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md). Licensed under the MIT License — see [`LICENSE`](LICENSE). Copyright, anti-plagiarism and citation info: [`NOTICE.md`](NOTICE.md), [`CITATION.cff`](CITATION.cff).
