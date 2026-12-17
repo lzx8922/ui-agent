@@ -218,6 +218,11 @@ run.py diff a.json b.json
 `diff` 输出"界面无变化"时，别急着重试——先看这个控件是不是 `[disabled]`，
 或者动作是不是落在了 `mouse_clicked` 上。
 
+**名字是「包含即匹配」，点按钮要加 `--exact`**：`--name "Comment"` 会匹配到
+"Close with comment" 这类名字更长的按钮（真实踩坑：在 GitHub PR 页想点「Comment」发评论，
+结果点中「Close with comment」把 PR 关了）。操作前先 `find --exact` 确认唯一命中；
+`[disabled]` 的按钮 `click` 会退化成坐标点击（`mouse_clicked`）——先刷新页面等状态就绪再点。
+
 ---
 
 ## 14. 前台锁定：为什么 `activate` 会返回 failed
