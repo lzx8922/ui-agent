@@ -12,6 +12,13 @@ import tempfile
 import time
 from pathlib import Path
 
+# Windows 控制台 / CI（cp1252、cp936）直接打印中文会 UnicodeEncodeError → 统一改成 UTF-8
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
