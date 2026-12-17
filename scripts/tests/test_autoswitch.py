@@ -34,12 +34,14 @@ S.set_dpi_awareness()
 OK = 0
 FAIL = 0
 
-# 合成双屏：主屏 1920x1080@125%（下方），副屏 2560x1600@150%（上方，左上角为负坐标）
+# 合成双屏（仅测试用的虚构数据，与运行机器的真实显示器无关；
+# 生产代码不读取这里的任何尺寸，真实屏幕由 EnumDisplayMonitors 动态枚举）：
+# 主屏 1920x1080@125%（下方），副屏 2560x1440@150%（上方，左上角为负坐标）
 MS = [
     S.Monitor(index=1, number=1, device=r"\\.\DISPLAY1", rect=(0, 0, 1920, 1080),
               work=(0, 0, 1920, 1020), primary=True, dpi=120, hmon=1),
-    S.Monitor(index=2, number=2, device=r"\\.\DISPLAY2", rect=(-302, -1600, 2258, 0),
-              work=(-302, -1600, 2258, -72), primary=False, dpi=144, hmon=2),
+    S.Monitor(index=2, number=2, device=r"\\.\DISPLAY2", rect=(-200, -1440, 2360, 0),
+              work=(-200, -1440, 2360, -80), primary=False, dpi=144, hmon=2),
 ]
 
 
