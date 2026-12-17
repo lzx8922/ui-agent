@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """ui-agent skill 统一入口。
 
 不需要安装包、不需要 cd，任意工作目录都能调用：

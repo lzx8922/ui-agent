@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """uiagent —— 把 Windows 界面读成文本树，给智能体当眼睛用。
 
 不用截图、不用 OCR：走系统自带的 UI Automation（无障碍 API），

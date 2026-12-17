@@ -1,4 +1,6 @@
 #!/usr/bin/env python
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """强制把窗口提到前台（绕开 Windows 前台锁定），可选顺手点一下坐标。
 
     python force_foreground.py -w "记事本"

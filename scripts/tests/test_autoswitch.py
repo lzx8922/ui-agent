@@ -1,3 +1,5 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 """自动切换（auto_switch）逻辑自测：纯函数 + 合成显示器/窗口数据，不碰真实桌面。
 
 单屏、无桌面会话的 CI（例如 GitHub Actions windows-latest）也能跑：
