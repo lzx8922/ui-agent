@@ -262,6 +262,21 @@ ui-agent/
 └─ references/               commands.md / mcp-setup.md / pitfalls.md
 ```
 
+## 同类项目与差异
+
+「把界面读成无障碍树给智能体用」并非本项目首创，下面这些项目同样在探索，感谢它们：
+
+| 项目 | 形态 | 与本项目的区别 |
+|---|---|---|
+| [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | MCP 服务器，UIA + 可选截图 | 本项目是 CLI + MCP + Agent Skill 三合一；多了双屏隔离/自动切换与物理键鼠礼让还原 |
+| [microsoft/UFO](https://github.com/microsoft/UFO) | 微软 Windows GUI Agent 研究框架 | 本项目更轻量：Python 标准库 + comtypes，无模型、无遥测 |
+| [shanselman/FlaUI-MCP](https://github.com/shanselman/FlaUI-MCP) · [sbroenne/mcp-windows](https://github.com/sbroenne/mcp-windows) | C# / UIA 的 MCP 服务器 | 本项目为 Python，单一入口同时是 CLI 与 Skill |
+| [AmrDab/clawdcursor](https://github.com/AmrDab/clawdcursor) | 跨平台（无障碍 + OCR）MCP | 本项目专注 Windows UIA，不依赖 OCR / 视觉 |
+| [pywinauto](https://github.com/pywinauto/pywinauto) · [Python-UIAutomation-for-Windows](https://github.com/yinkaisheng/Python-UIAutomation-for-Windows) | UIA 底层 Python 库 | 本项目不依赖这些封装，直接用 comtypes 调 UIA，带 pattern 优先与屏幕围栏 |
+| [bytedance/UI-TARS-desktop](https://github.com/bytedance/UI-TARS-desktop) | 截图 + 视觉模型路线 | 不同路线：不靠看图，不消耗视觉 token |
+
+本项目的代码为自行编写，**没有复制上述项目的源代码**；运行时依赖只有 Python 标准库与 `comtypes`（MIT）。
+
 ## 灵感来源与致谢
 
 - **灵感来源**：最初的想法来自苹果 macOS / iOS 上面向视障用户的**无障碍设备树**——读屏软件（VoiceOver）并不“看”屏幕，

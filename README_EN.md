@@ -151,6 +151,21 @@ python scripts\tests\selftest.py          # end-to-end test with a native demo w
 
 No network access, no telemetry. `runtime.json` stays local and only stores window handles, PIDs, truncated titles, and timestamps.
 
+## Related projects
+
+Reading the UI as an accessibility tree for agents is not new — these projects explore the same space and we thank them:
+
+| Project | Form | Difference |
+|---|---|---|
+| [CursorTouch/Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | MCP server, UIA + optional screenshots | This project is CLI + MCP + Agent Skill in one; adds dual-monitor isolation / auto-switch and physical-input yielding & restoration |
+| [microsoft/UFO](https://github.com/microsoft/UFO) | Microsoft's Windows GUI agent research framework | This project is lighter: Python stdlib + comtypes, no model, no telemetry |
+| [shanselman/FlaUI-MCP](https://github.com/shanselman/FlaUI-MCP) · [sbroenne/mcp-windows](https://github.com/sbroenne/mcp-windows) | C# / UIA MCP servers | This project is Python; one entry point is CLI and Skill at once |
+| [AmrDab/clawdcursor](https://github.com/AmrDab/clawdcursor) | Cross-platform (accessibility + OCR) MCP | This project focuses on Windows UIA, no OCR / vision dependency |
+| [pywinauto](https://github.com/pywinauto/pywinauto) · [Python-UIAutomation-for-Windows](https://github.com/yinkaisheng/Python-UIAutomation-for-Windows) | Python UIA libraries | This project does not wrap them; it calls UIA directly via comtypes with pattern-first actions and a screen fence |
+| [bytedance/UI-TARS-desktop](https://github.com/bytedance/UI-TARS-desktop) | Screenshot + vision-model route | Different route: no screenshots, no vision tokens |
+
+The code here was written from scratch and **does not copy source code from the projects above**; runtime dependencies are only the Python standard library and `comtypes` (MIT).
+
 ## Inspiration & Acknowledgements
 
 - **Inspiration**: the idea started from Apple's macOS / iOS **accessibility tree for blind users** — a screen reader
