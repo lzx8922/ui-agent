@@ -1,1 +1,1 @@
-comtypes>=1.4
+comtypes>=1.5.0
