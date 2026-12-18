@@ -121,7 +121,7 @@ python scripts\run.py windows --on-screen
 `SKILL.md` 所在目录即 skill 根目录。用脚本把本仓库链接到各宿主的 skills 目录（junction，**改一份所有宿主同步**）：
 
 ```powershell
-# 默认链接到所有已安装的宿主：workbuddy / opencode / claude / codex / cursor（未安装的自动跳过）
+# 默认链接到所有已安装的宿主：workbuddy / opencode / claude / codex / cursor / trae（未安装的自动跳过）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 
 # 只装指定宿主
@@ -141,6 +141,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 | Claude Code | `%USERPROFILE%\.claude\skills\ui-agent` |
 | Codex CLI | `%USERPROFILE%\.codex\skills\ui-agent` |
 | Cursor | `%USERPROFILE%\.cursor\skills\ui-agent` |
+| TRAE CN | `%USERPROFILE%\.trae-cn\skills\ui-agent` |
 
 装完**新开一个会话**（宿主一般在启动时扫描 skills）。也可以手工把整个仓库复制到对应目录并命名为 `ui-agent`。
 

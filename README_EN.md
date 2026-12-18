@@ -77,7 +77,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 ## Install as an Agent Skill
 
 ```powershell
-# Link this repo into every installed host (workbuddy / opencode / claude / codex / cursor)
+# Link this repo into every installed host (workbuddy / opencode / claude / codex / cursor / trae)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 
 # or only selected hosts / copy instead of junction
@@ -86,7 +86,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 ```
 
 Default skill directories: `%USERPROFILE%\.workbuddy\skills\ui-agent`, `%USERPROFILE%\.config\opencode\skills\ui-agent`,
-`%USERPROFILE%\.claude\skills\ui-agent`, `%USERPROFILE%\.codex\skills\ui-agent`, `%USERPROFILE%\.cursor\skills\ui-agent`.
+`%USERPROFILE%\.claude\skills\ui-agent`, `%USERPROFILE%\.codex\skills\ui-agent`, `%USERPROFILE%\.cursor\skills\ui-agent`, `%USERPROFILE%\.trae-cn\skills\ui-agent`.
 Start a new session after installing.
 
 ## As an MCP server

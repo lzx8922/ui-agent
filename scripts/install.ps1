@@ -15,7 +15,7 @@
 
 [CmdletBinding()]
 param(
-    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor"),
+    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor", "trae"),
     [string[]]$Extra = @(),
     [switch]$Copy,
     [switch]$Remove,
@@ -33,6 +33,7 @@ $known = [ordered]@{
     claude    = @{ Root = (Join-Path $home_ ".claude\skills");           Parent = (Join-Path $home_ ".claude") }
     codex     = @{ Root = (Join-Path $home_ ".codex\skills");            Parent = (Join-Path $home_ ".codex") }
     cursor    = @{ Root = (Join-Path $home_ ".cursor\skills");           Parent = (Join-Path $home_ ".cursor") }
+    trae      = @{ Root = (Join-Path $home_ ".trae-cn\skills");          Parent = (Join-Path $home_ ".trae-cn") }
 }
 
 $roots = New-Object System.Collections.Generic.List[string]

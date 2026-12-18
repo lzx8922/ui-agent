@@ -1,6 +1,6 @@
 ---
 name: ui-agent
-description: Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app's UI Automation control tree as compact text, locate controls by name/role/auto-id, act on them through UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff before/after snapshots, and watch for state changes. Supports dual-monitor isolation: pin all automation to one dedicated screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, and yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window) then switch back once it is free. Use this whenever a task must drive a Windows program that has no API or CLI, when you would otherwise take a screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer it over vision-based screen control for Win32, WinUI, UWP and WPF apps.
+description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
   version: "1.2.0"
   platform: "Windows 10 / 11"
@@ -351,10 +351,10 @@ ui-agent/                       ← 仓库根目录（放在各宿主的 skills/
 同一份文件可以同时给多个支持 Agent Skills 的宿主用。**用目录联接（junction）共享一份，改一次所有宿主立刻同步**：
 
 ```powershell
-# 从仓库根目录执行；默认链接到所有已安装的宿主（workbuddy/opencode/claude/codex/cursor，没装宿主自动跳过）
+# 从仓库根目录执行；默认链接到所有已安装的宿主（workbuddy/opencode/claude/codex/cursor/trae，没装宿主自动跳过）
 powershell -NoProfile -ExecutionPolicy Bypass -File "<REPO_DIR>\scripts\install.ps1"
 
-# 只装指定宿主（可选 workbuddy / opencode / claude / codex / cursor）
+# 只装指定宿主（可选 workbuddy / opencode / claude / codex / cursor / trae）
 powershell -NoProfile -ExecutionPolicy Bypass -File "<REPO_DIR>\scripts\install.ps1" -Targets claude,codex,opencode
 
 # 任意目录（例如某个项目的 .opencode/skills）
@@ -376,6 +376,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "<REPO_DIR>\scripts\install.
 | Claude Code | `%USERPROFILE%\.claude\skills` |
 | Codex CLI | `%USERPROFILE%\.codex\skills` |
 | Cursor | `%USERPROFILE%\.cursor\skills` |
+| TRAE CN | `%USERPROFILE%\.trae-cn\skills` |
 
 不想用脚本也可以手工复制整个仓库到上表对应目录下的 `ui-agent` 文件夹（保证目录里有 `SKILL.md` 与 `scripts/`）。
 装完**必须新开一个会话**（或重载窗口），宿主一般在会话启动时扫 skills 目录。
