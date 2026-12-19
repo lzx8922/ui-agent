@@ -231,7 +231,7 @@ run.py type "一段中文也没问题"
 run.py type "hello" -w "记事本"     # 先激活窗口再打
 ```
 
-Unicode SendInput 按原文输入，^s 也只写入两个字符。快捷键请用 key。
+Unicode SendInput 按原文输入，^s 也只写入两个字符。快捷键请用 key。文字以双连字符开头时用 type -- "--screen" 这样的写法。
 大段文本（几千字）也很快。
 
 局限：只能往**当前有焦点**的地方打。先 `act --action focus` 或 `--name "输入框" --role Edit`
@@ -449,3 +449,22 @@ print(A.set_value(edit.el, "中文也行"))            # -> value_set
 
 CLI 适合探索和单步调试；**批量生产任务一律写脚本调包**，快 5~10 倍。
 
+
+## 安全操作与条件等待
+
+### v1.4 操作验证
+
+运行 `python scripts/tests/demo_form.py`，保留默认输入，在另一个终端依次预演、提交并等待旧提示消失。
+
+```powershell
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --dry-run
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --uia-only --expect "Hello, hello" --expect-timeout 5
+python scripts\run.py wait -w "^UIAgent Demo$" --name "(waiting)" --disappear --timeout 5
+```
+
+预演和等待只读取 UIA。`--unique` 要求唯一窗口和唯一控件，树被截断时拒绝执行。`--expect` 等待同一窗口中新出现的可见控件全名。超时表示结果未确认，请先读取状态再决定是否重试。旧命令保留原有匹配顺序。
+
+- `wait` 可用 `--window`、`--pid`、`--hwnd` 等待窗口，或加 `--name`、`--auto-id`、`--role` 等待控件。`--visible` 排除离屏控件，`--disappear` 等待不再匹配。控件消失需要完整非空树，窗口关闭不能证明控件状态。
+- `wait --timeout` 和 `act --expect-timeout` 以秒为单位，默认 10。轮询间隔最多 200 ms，单次 UIA 调用可能超过等待预算。`act --timeout` 仍为 COM 毫秒数。
+- `--unique` 和 `--dry-run` 在原位读取窗口，不自动跨屏移动或还原。`--exact` 同时约束名称与自动化 ID。预演不保证控件支持请求的动作。
+- 新增 `ui_wait` 使用 `wait_timeout`。`ui_act` 对应 `dry_run`, `unique`, `exact`, `expect`, `expect_timeout`。若预期提示在操作前已可见，工具会拒绝执行。

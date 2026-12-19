@@ -50,7 +50,7 @@ click -> Button '最大化' : invoked
   - 物理键鼠前先等用户空闲，操作后还原光标和原前台窗口；`--uia-only` 严格模式零键鼠注入；
   - **自动切换**：偏好屏被用户占用（全屏视频、视频播放器窗口、前台用户窗口）时自动改用另一块屏，解除后自动切回；两块都忙则让路（退出码 3）。自动切换模式下**不搬用户窗口**——目标在另一块屏就跟随过去。
 - **悬浮窗提示（v1.3）**：在「本次生效屏」右上角显示半透明小窗 `ui-agent · 正在此屏操作`，换屏时跟随；点击穿透、不抢焦点，状态超时自动隐藏。`screen --overlay off` 关闭。详见[配置](#配置)。
-- **MCP 服务器**：stdio JSON-RPC，暴露 9 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
+- **MCP 服务器**：stdio JSON-RPC，暴露 10 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
 - **Agent Skill**：根目录 `SKILL.md` 是给智能体看的操作手册与命令参考，`scripts/install.ps1` 一条命令用目录联接装到各宿主。
 - **轻量依赖**：Python 标准库 + `comtypes`，无网络、无后台服务、无遥测。
 
@@ -119,6 +119,18 @@ python scripts\run.py windows --on-screen
 
 **退出码**：`0` 成功；`1` 运行时错误；`2` 缺依赖 / 参数错误；`3` 围栏让路（未执行，可稍后重试）；`130` 中断。
 
+### v1.4 操作验证
+
+运行 `python scripts/tests/demo_form.py`，保留默认输入，在另一个终端依次预演、提交并等待旧提示消失。
+
+```powershell
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --dry-run
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --uia-only --expect "Hello, hello" --expect-timeout 5
+python scripts\run.py wait -w "^UIAgent Demo$" --name "(waiting)" --disappear --timeout 5
+```
+
+预演和等待只读取 UIA。`--unique` 要求唯一窗口和唯一控件，树被截断时拒绝执行。`--expect` 等待同一窗口中新出现的可见控件全名。超时表示结果未确认，请先读取状态再决定是否重试。旧命令保留原有匹配顺序。
+
 ## 作为 Agent Skill 安装
 
 `SKILL.md` 所在目录即 skill 根目录。用脚本把本仓库链接到各宿主的 skills 目录（junction，**改一份所有宿主同步**）：
@@ -162,7 +174,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 }
 ```
 
-工具：`ui_windows` `ui_tree` `ui_find` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`。
+工具：`ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`。
 各宿主的配置位置、opencode 的数组式 `command`、TOML 写法与验证方法见 [`references/mcp-setup.md`](references/mcp-setup.md)。
 
 ## 配置
@@ -220,6 +232,9 @@ python scripts\run.py screen --overlay-stop       # 立即隐藏并让守护进�
 ```powershell
 # 自动切换 / 占用判定逻辑自测：合成数据，不需要真实双屏，CI 可跑
 python scripts\tests\test_autoswitch.py
+python scripts\tests\test_overlay.py
+python scripts\tests\test_input.py
+python scripts\tests\test_operations.py
 
 # 端到端自测：会弹出一个原生 Win32 演示窗口并自动关闭
 python scripts\tests\selftest.py
@@ -231,7 +246,7 @@ python scripts\tests\selftest.py
   屏幕围栏、操作后还原焦点/光标来把干扰降到最低，但不存在第二套独立键鼠。
 - **UIPI 权限隔离**：管理员权限的程序（任务管理器、UAC 弹窗等）需要以管理员身份运行本工具才能读取。
 - **Chromium/Electron 默认只暴露外壳**：网页内部控件需以 `--force-renderer-accessibility` 启动或使用 CDP/Playwright。
-- **自绘界面（DirectX 游戏等）没有 UIA 树**：只能改用截图方案或程序自带快捷键。
+- **自绘界面（DirectX 游戏等）没有 UIA 树**：请使用应用 API、命令行或已知快捷键。工具不会自动截图。
 - **自动切换是启发式**：基于全屏窗口、常见播放器进程名、前台窗口与输入活动；小众播放器可能识别不到，
   可用 `--no-switch` / `--auto-switch off` 手动控制。
 - 仅在 **Windows 10/11 桌面会话** 下工作，不支持无桌面的服务会话或 Linux/macOS。
@@ -303,7 +318,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.3.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.4.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。

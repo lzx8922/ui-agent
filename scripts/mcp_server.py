@@ -30,37 +30,40 @@ _scr.set_dpi_awareness()                                        # noqa: E402
 from uiagent import actions as A                                  # noqa: E402
 from uiagent import overlay as O                                   # noqa: E402
 from uiagent.render import diff as diff_snap, to_json, to_text     # noqa: E402
-from uiagent.uia import INTERACTIVE, UIA, match_window, top_windows  # noqa: E402
+from uiagent import operations as ops
+from uiagent.uia import UIA, match_window, top_windows  # noqa: E402
 
 _CFG = {}
 _MON = None
 _RES = None
 
 
-def _refresh_guard() -> None:
+def _refresh_guard(observe_only=False) -> None:
     """每次工具调用前重新读配置并解析自动化屏（支持自动切换：用户占用偏好屏就去另一块）。"""
     global _CFG, _MON, _RES
     _CFG = _scr.load_config()
     spec = _CFG.get("screen")
     if _scr.is_off(spec):
         _MON, _RES = None, None
-        A.configure_guard(None)
-        O.publish(None, enabled=False)
+        A.configure_guard(None, uia_only=bool(_CFG.get("uia_only")))
+        if not observe_only:
+            O.publish(None, enabled=False)
         return
     auto_sw = bool(_CFG.get("auto_switch", True))
     occupy_ms = int(_CFG.get("occupy_idle_ms", 5000) or 0)
     res = _scr.resolve_effective_screen(spec, auto_switch=auto_sw, occupy_idle_ms=occupy_ms)
     if res.blocked:
         _MON, _RES = None, res
-        A.configure_guard(None)
-        O.publish(None, enabled=False)
+        A.configure_guard(None, uia_only=bool(_CFG.get("uia_only")))
+        if not observe_only:
+            O.publish(None, enabled=False)
         raise _scr.GuardBlocked(
             f"自动切换：{res.reason}。本次未执行，请稍后重试（或先把 config.json 的 auto_switch 关掉）")
     _MON, _RES = res.effective, res
-    _apply_guard(_MON)
+    _apply_guard(_MON, observe_only)
 
 
-def _apply_guard(mon) -> None:
+def _apply_guard(mon, observe_only=False) -> None:
     A.configure_guard(
         mon, uia_only=bool(_CFG.get("uia_only", False)),
         yield_ms=int(_CFG.get("yield_ms", 350)),
@@ -68,6 +71,8 @@ def _apply_guard(mon) -> None:
         restore_focus=bool(_CFG.get("restore_focus", True)),
         restore_cursor=bool(_CFG.get("restore_cursor", True)),
     )
+    if observe_only:
+        return
     # 悬浮窗：仅当屏幕隔离开启且 config.overlay 未关闭时显示
     try:
         ttl = float(_CFG.get("overlay_ttl", 120))
@@ -80,13 +85,13 @@ def _apply_guard(mon) -> None:
 
 
 try:
-    _refresh_guard()
+    _refresh_guard(observe_only=True)
 except Exception:
     # 启动时可能正处于「两块屏都忙」→ 不阻塞服务器启动，等第一次工具调用再解析
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.3.2"}
+SERVER = {"name": "uiagent", "version": "1.4.0"}
 
 UIA_ = None
 
@@ -195,49 +200,25 @@ def t_find(a):
 
 
 def t_act(a):
-    win, nodes = _target(a)
-    u = uia()
-    node = None
-    if a.get("path"):
-        want = tuple(int(x) for x in str(a["path"]).split("/") if x)
-        node = next((n for n in nodes if n.path == want), None)
-    elif a.get("index") is not None:
-        node = next((n for n in nodes if n.idx == int(a["index"])), None)
+    if not a.get("action"):
+        raise ops.OperationError("需要 action")
+    if a.get("dry_run") or a.get("unique"):
+        win, nodes = ops.inspect_target(a, _MON)
     else:
-        cand = [n for n in nodes
-                if (not a.get("role") or n.role.lower() == str(a["role"]).lower())
-                and (not a.get("auto_id") or str(a["auto_id"]).lower() in n.auto_id.lower())
-                and (not a.get("name") or str(a["name"]).lower() in n.name.lower())]
-        cand.sort(key=lambda n: (n.role not in INTERACTIVE, n.idx))
-        node = cand[0] if cand else None
-    if node is None:
-        raise RuntimeError("没定位到元素，先用 ui_tree 看一眼索引")
+        win, nodes = _target(a)
+    return ops.act(a, win, nodes, _MON)
 
-    act = a.get("action", "click")
-    if act == "click":
-        r = A.invoke(node.el)
-    elif act == "focus":
-        r = A.focus(node.el)
-    elif act == "toggle":
-        r = A.toggle(node.el)
-    elif act in ("expand", "collapse"):
-        r = A.expand(node.el, collapse=(act == "collapse"))
-    elif act == "setvalue":
-        r = A.set_value(node.el, a.get("text", ""))
-    elif act == "info":
-        r = {"actions": A.actions_of(node.el)}
-    else:
-        raise RuntimeError(f"未知动作 {act}")
-    time.sleep(float(a.get("delay", 0.25)))
-    return f"{act} -> {node.role} '{node.name}' : {r}"
+
+def t_wait(a):
+    return ops.wait(a, _MON)
 
 
 def t_type(a):
-    return A.type_text(a.get("text", ""))
+    return A.type_text(a["text"], target_hwnd=ops.keyboard_target(a, _MON, _ensure_win))
 
 
 def t_keys(a):
-    return A.send_keys(a.get("keys", ""))
+    return A.send_keys(a["keys"], target_hwnd=ops.keyboard_target(a, _MON, _ensure_win))
 
 
 def t_launch(a):
@@ -270,7 +251,21 @@ def t_diff(a):
     return diff_snap(x, y)
 
 
+WINDOW_FIELDS = {"window": {"type": "string"}, "pid": {"type": "integer"},
+                 "hwnd": {"type": "integer", "minimum": 1}}
+CONTROL_FIELDS = {"name": {"type": "string"}, "role": {"type": "string"},
+                  "auto_id": {"type": "string"}, "exact": {"type": "boolean"},
+                  "depth": {"type": "integer"}, "max_nodes": {"type": "integer"},
+                  "raw": {"type": "boolean"}}
+
 TOOLS = [
+    {
+        "name": "ui_wait",
+        "description": "只读等待窗口或控件出现或消失。wait_timeout 以秒计，默认 10。",
+        "inputSchema": {"type": "object", "properties": {
+            **WINDOW_FIELDS, **CONTROL_FIELDS, "visible": {"type": "boolean"},
+            "disappear": {"type": "boolean"}, "wait_timeout": {"type": "number", "minimum": 0}}},
+    },
     {
         "name": "ui_windows",
         "description": "列出当前桌面上所有顶层窗口（句柄、进程、类名、标题）。先调它找目标窗口。",
@@ -310,23 +305,25 @@ TOOLS = [
                                 "setvalue", "info"]},
                             "index": {"type": "integer", "description": "ui_tree 里的 #序号"},
                             "path": {"type": "string", "description": "如 3/0/1"},
-                            "name": {"type": "string"}, "role": {"type": "string"},
-                            "auto_id": {"type": "string"},
+                            **WINDOW_FIELDS, **CONTROL_FIELDS,
                             "text": {"type": "string", "description": "setvalue 的内容"},
-                            "window": {"type": "string"}, "pid": {"type": "integer"},
+                            "unique": {"type": "boolean", "description": "要求唯一窗口和唯一控件"},
+                            "dry_run": {"type": "boolean", "description": "只读预演"},
+                            "expect": {"type": "string", "description": "等待同窗口新出现的可见控件全名"},
+                            "expect_timeout": {"type": "number", "minimum": 0},
                             "delay": {"type": "number"}},
                         "required": ["action"]},
     },
     {
         "name": "ui_type",
-        "description": "向当前焦点控件输入一段文字（中文自动走剪贴板粘贴）。",
-        "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}},
+        "description": "向当前焦点控件输入一段文字（按原文输入，不使用剪贴板）。",
+        "inputSchema": {"type": "object", "properties": {**WINDOW_FIELDS, "text": {"type": "string"}},
                         "required": ["text"]},
     },
     {
         "name": "ui_keys",
         "description": "发送按键组合，写法：'^s'=Ctrl+S，'%{F4}'=Alt+F4，'{ENTER}'、'+{TAB}'。",
-        "inputSchema": {"type": "object", "properties": {"keys": {"type": "string"}},
+        "inputSchema": {"type": "object", "properties": {**WINDOW_FIELDS, "keys": {"type": "string"}},
                         "required": ["keys"]},
     },
     {
@@ -352,7 +349,7 @@ TOOLS = [
 ]
 HANDLERS = {
     "ui_windows": t_windows, "ui_tree": t_tree, "ui_find": t_find,
-    "ui_act": t_act, "ui_type": t_type, "ui_keys": t_keys,
+    "ui_wait": t_wait, "ui_act": t_act, "ui_type": t_type, "ui_keys": t_keys,
     "ui_launch": t_launch, "ui_snapshot": t_snapshot, "ui_diff": t_diff,
 }
 
@@ -398,7 +395,7 @@ def handle(req: dict) -> None:
             err(mid, -32601, f"未知工具 {name}")
             return
         try:
-            _refresh_guard()
+            _refresh_guard(name == "ui_wait" or (name == "ui_act" and args.get("dry_run")))
             text = fn(args)
             ok(mid, {"content": [{"type": "text", "text": str(text)}], "isError": False})
         except Exception as e:  # 出错也回文本，模型能自己看明白

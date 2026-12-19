@@ -172,12 +172,14 @@ def _prepare_keyboard(target_hwnd: int | None = None) -> int | None:
 
     返回调用前的原前台窗口句柄（用于事后还原）；围栏未开启时返回 None。
     """
-    if not _guard["on"]:
-        return None
     if _guard["uia_only"]:
         raise S.GuardBlocked(
             "uia-only 严格模式：目标控件不支持 ValuePattern/Invoke 等非侵入模式，"
             "已放弃键盘/焦点注入（未触碰用户屏）")
+    if not _guard["on"]:
+        if target_hwnd and int(user32.GetForegroundWindow() or 0) != int(target_hwnd):
+            raise GuardBlocked("目标窗口不是前台窗口，已放弃输入")
+        return None
     mon = _guard["mon"]
     if target_hwnd:
         _assert_hwnd_on_screen(target_hwnd)
@@ -333,9 +335,9 @@ def expand(el, collapse: bool = False) -> str:
 
 
 def focus(el) -> str:
+    if _guard["uia_only"]:
+        raise S.GuardBlocked("uia-only 严格模式：禁止 focus（会改变键盘焦点，可能打断用户）")
     if _guard["on"]:
-        if _guard["uia_only"]:
-            raise S.GuardBlocked("uia-only 严格模式：禁止 focus（会改变键盘焦点，可能打断用户）")
         _assert_hwnd_on_screen(_top_hwnd_of(el))
     try:
         el.SetFocus()
@@ -385,7 +387,7 @@ def click_mouse(el, settle: float = 0.02) -> bool:
     点击 → 还原光标和焦点；uia_only 时直接拒绝（不移动一像素）。
     """
     hwnd = _top_hwnd_of(el)
-    if _guard["on"] and _guard["uia_only"]:
+    if _guard["uia_only"]:
         raise S.GuardBlocked(
             "uia-only 严格模式：该控件不支持 UIA pattern（需要坐标点击），"
             "未移动鼠标、未打扰你的屏幕")
@@ -555,8 +557,6 @@ def _type_text_raw(text: str) -> str:
 
 def send_keys(spec: str, target_hwnd: int | None = None) -> str:
     """带隔离礼让的按键发送：围栏开启时先等用户空闲、核对前台、事后还原焦点。"""
-    if not _guard["on"]:
-        return _send_keys_raw(spec)
     prev = _prepare_keyboard(target_hwnd)
     try:
         return _send_keys_raw(spec)
@@ -568,8 +568,6 @@ def type_text(text: str, target_hwnd: int | None = None) -> str:
     """带隔离礼让的文字输入：Unicode 注入，不写剪贴板；围栏开启时事后还原焦点。"""
     if not text:
         return "noop"
-    if not _guard["on"]:
-        return _type_text_raw(text)
     prev = _prepare_keyboard(target_hwnd)
     try:
         return _type_text_raw(text)

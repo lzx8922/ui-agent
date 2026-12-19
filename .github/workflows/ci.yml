@@ -37,5 +37,6 @@ jobs:
       - name: CLI smoke test
         run: |
           python scripts/tests/test_input.py
+          python scripts/tests/test_operations.py
           python scripts/run.py --version
           python scripts/run.py windows

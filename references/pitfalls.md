@@ -165,7 +165,7 @@ v1.1 的 `type_text` 改为 **`SendInput` + `KEYEVENTF_UNICODE`** 逐码元注�
 DirectX 全屏游戏、部分国产软件的自绘皮肤、老版本 Qt（无 QAccessible 桥）、
 Java Swing（未开 Java Access Bridge）：整棵树只有一个大 `Pane`。
 
-**解法**：这类只能截图 + 视觉，或者用程序自己的快捷键/配置文件/命令行参数。
+**解法**：说明 UIA 未提供目标，查找应用自带的 API、已知快捷键或命令行参数。
 别浪费时间在 UIA 上。
 
 WPS 是中间态：能读到窗口和主框架，内层控件偏少（Qt 的 UIA 桥只做了一半）。

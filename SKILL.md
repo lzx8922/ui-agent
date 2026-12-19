@@ -2,7 +2,7 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.3.2"
+  version: "1.4.0"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
@@ -77,6 +77,13 @@ python "$UI/scripts/run.py" tree -w "记事本" -d 4 --compact
 **不传 `-w/--pid/--hwnd` 就操作当前前台窗口**，适合"用户刚点开的那个窗口"。
 
 ---
+
+### 执行前与执行后（v1.4）
+
+- 提交、删除等有副作用的操作，先用 `act --dry-run --unique` 核对候选，再用同一 `--hwnd`、控件选择条件和 `--unique` 执行。只读预演不会搬窗或还原窗口。匹配不唯一或树截断时，缩小窗口范围或提高 `-d`、`-m` 后再检查。
+- 需要纯 UIA 操作时加 `--uia-only`。找不到控件时说明限制，不自动截图或推测像素坐标。
+- `wait --hwnd 123 --name "加载中" --disappear --timeout 10` 只读等待。`act --expect "保存成功" --expect-timeout 8` 要求同窗口出现新的可见控件（完整名称）。结果未确认时先读取当前状态，不要重复提交。
+- `type` 输入原文，`key` 发送快捷键。MCP 的 `ui_type` 与 `ui_keys` 也可传 `hwnd`。未指定窗口时会使用当前焦点。
 
 ## 2. 命令速查
 
@@ -223,7 +230,7 @@ python "$UI/scripts/run.py" screen --json          # 机器可读（含 resoluti
 |---|---|---|
 | **原生 Win32 / WinUI / UWP / WPF** | 完整语义树，一切正常 | 标准循环，随便用 |
 | **Chromium 系**（Chrome、Edge、Electron 应用、VS Code、OpenCode） | 只读到窗口壳，网页/页面内容很少 | 见下方两条 |
-| **自绘界面**（DirectX 游戏、部分国产软件皮肤、老 Qt） | 只有一个大 Pane，没有子节点 | 只能截图 + 视觉，或用程序自己的快捷键 |
+| **自绘界面**（DirectX 游戏、部分国产软件皮肤、老 Qt） | 只有一个大 Pane，没有子节点 | 说明 UIA 限制，优先查找应用 API、命令行或已知快捷键，不猜坐标 |
 
 **Chromium 系的两条路：**
 
@@ -308,7 +315,7 @@ python "$UI/scripts/run.py" diff before.json after.json
 python "<SKILL_DIR>/scripts/run.py" mcp
 ```
 
-暴露的工具：`ui_windows` `ui_tree` `ui_find` `ui_act` `ui_type` `ui_keys`
+暴露的工具：`ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys`
 `ui_launch` `ui_snapshot` `ui_diff`。
 
 各宿主的配置文件格式、挂载位置、验证方法见 [`references/mcp-setup.md`](references/mcp-setup.md)。

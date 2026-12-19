@@ -266,10 +266,12 @@ class UIA:
             try:
                 child = walker.GetFirstChildElementBuildCache(el, self.req)
             except Exception:
+                node.truncated = True
                 child = None
             i = 0
             node.kids = 0
-            while child is not None:
+            # A null COM pointer is false but is not necessarily Python None.
+            while child:
                 if len(nodes) >= max_nodes:
                     node.truncated = True
                     break
@@ -278,6 +280,7 @@ class UIA:
                     node.kids += 1
                     child = walker.GetNextSiblingElementBuildCache(child, self.req)
                 except Exception:
+                    node.truncated = True
                     break
                 i += 1
             return node
@@ -323,7 +326,8 @@ class UIA:
         for n in nodes:
             if name and (name.lower() not in n.name.lower() if contains else n.name.lower() != name.lower()):
                 continue
-            if auto_id and auto_id.lower() not in n.auto_id.lower():
+            if auto_id and (auto_id.lower() not in n.auto_id.lower() if contains
+                            else auto_id.lower() != n.auto_id.lower()):
                 continue
             if role and n.role.lower() != role.lower():
                 continue
@@ -368,7 +372,7 @@ def top_windows(visible_only: bool = True) -> list[dict]:
 
 
 def match_window(pattern: str | None = None, pid: int | None = None,
-                 hwnd: int | None = None) -> dict | None:
+                 hwnd: int | None = None, *, unique: bool = False) -> dict | None:
     """按标题子串/正则、进程号或句柄挑一个顶层窗口。"""
     import re
 
@@ -376,6 +380,11 @@ def match_window(pattern: str | None = None, pid: int | None = None,
     if hwnd:
         for w in wins:
             if w["hwnd"] == int(hwnd):
+                if unique and pid and w["pid"] != int(pid):
+                    return None
+                if unique and pattern and not (re.search(pattern, w["title"] or "", re.I)
+                                               or pattern.lower() in (w["title"] or "").lower()):
+                    return None
                 return w
         return None
     if pid:
@@ -389,5 +398,8 @@ def match_window(pattern: str | None = None, pid: int | None = None,
     wins = [w for w in wins if w["title"] or w["class"] in ("Notepad", "CabinetWClass")]
     if not wins:
         return None
+    if unique and len(wins) != 1:
+        ids = ", ".join(hex(w["hwnd"]) for w in wins[:8])
+        raise ValueError(f"匹配到 {len(wins)} 个窗口，请指定 hwnd: {ids}")
     wins.sort(key=lambda w: (w["minimized"], -(w["rect"][2] - w["rect"][0]) * (w["rect"][3] - w["rect"][1])))
     return wins[0]

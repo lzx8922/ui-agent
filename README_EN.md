@@ -52,7 +52,7 @@ fill forms, click buttons, wait for dialogs, read results, batch operations. For
   - Before any physical mouse/keyboard input, waits for the user to be idle, then restores cursor and foreground window; `--uia-only` forbids all physical injection.
   - **Auto-switch**: when the user takes over the preferred monitor (fullscreen video, media-player window, foreground user window), automation moves to the other monitor and returns automatically once it is free. If both monitors are busy, commands yield with exit code 3. In auto-switch mode **user windows are never moved** — if the target is on the other monitor, the guard follows that monitor instead.
 - **On-screen indicator (v1.3)**: a small translucent window `ui-agent · operating on this screen` on the top-right of the effective monitor, following auto-switch. Click-through, no focus stealing, auto-hides on TTL expiry. Disable with `screen --overlay off`. See [Configuration](#configuration).
-- **MCP server**: stdio JSON-RPC, 9 `ui_*` tools; re-resolves config and monitor state before every `tools/call`.
+- **MCP server**: stdio JSON-RPC, 10 `ui_*` tools; re-resolves config and monitor state before every `tools/call`.
 - **Agent Skill**: root `SKILL.md` is the model-facing manual and command reference; `scripts/install.ps1` links it into hosts with a directory junction in one command.
 - **Small dependency footprint**: Python stdlib + `comtypes`; no network, no telemetry, no background service.
 
@@ -121,6 +121,18 @@ for real-world pitfalls see [`references/pitfalls.md`](references/pitfalls.md).
 
 **Exit codes**: `0` success; `1` runtime error; `2` missing dependency / argument error; `3` guard yielded (not executed, retry later); `130` interrupted.
 
+### Verify actions in v1.4
+
+Run `python scripts/tests/demo_form.py` with the default input. In a second terminal, preview the action, submit once and wait for the old label to disappear.
+
+```powershell
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --dry-run
+python scripts\run.py act -w "^UIAgent Demo$" --name Submit --role Button --exact --unique --uia-only --expect "Hello, hello" --expect-timeout 5
+python scripts\run.py wait -w "^UIAgent Demo$" --name "(waiting)" --disappear --timeout 5
+```
+
+Preview and wait only read UIA. `--unique` requires one window and one control and refuses truncated trees. `--expect` waits for a newly visible, exact control name in the original window. A timeout leaves the outcome unconfirmed. Check the current state before retrying. Existing commands retain their selection order.
+
 ## Install as an Agent Skill
 
 The directory containing `SKILL.md` is the skill root. Link this repo into each host's skills directory with the script (junction, **one source, all hosts in sync**):
@@ -164,7 +176,7 @@ Start a **new session** after installing (hosts generally scan skills at startup
 }
 ```
 
-Tools: `ui_windows` `ui_tree` `ui_find` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`.
+Tools: `ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`.
 Host-specific config locations, opencode's array-style `command`, TOML syntax and verification: [`references/mcp-setup.md`](references/mcp-setup.md).
 
 ## Configuration
@@ -218,6 +230,9 @@ Once occupancy clears, the next call switches back to the preferred monitor. If 
 ```powershell
 # Auto-switch / occupancy logic tests: synthetic data, no real dual-monitor needed, CI-safe
 python scripts\tests\test_autoswitch.py
+python scripts\tests\test_overlay.py
+python scripts\tests\test_input.py
+python scripts\tests\test_operations.py
 
 # End-to-end test: pops a native Win32 demo window and closes it automatically
 python scripts\tests\selftest.py
@@ -228,7 +243,7 @@ python scripts\tests\selftest.py
 - **Windows has one mouse pointer, one keyboard and one foreground focus per login session.** This tool minimizes interference through pattern-first UIA, the screen fence, and restoring focus/cursor afterwards, but there is no second independent input channel.
 - **UIPI privilege isolation**: elevated programs (Task Manager, UAC prompts, etc.) require running this tool as administrator to read them.
 - **Chromium/Electron exposes only the shell by default**: in-page controls need `--force-renderer-accessibility` or CDP/Playwright.
-- **Custom-drawn UIs (DirectX games, etc.) have no UIA tree**: use a screenshot approach or the app's own shortcuts.
+- **Custom-drawn UIs (DirectX games, etc.) have no UIA tree**: use the app’s API, CLI or known shortcuts. There is no screenshot fallback.
 - **Auto-switch is heuristic**: based on fullscreen windows, common media-player process names, foreground window and input activity; niche players may not be detected — control manually with `--no-switch` / `--auto-switch off`.
 - Works only in a **Windows 10/11 desktop session**; no headless service sessions, Linux or macOS.
 
@@ -293,7 +308,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.3.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.4.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 

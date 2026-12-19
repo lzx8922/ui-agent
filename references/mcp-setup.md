@@ -10,16 +10,17 @@ python -X utf8 "<SKILL_DIR>/scripts/run.py" mcp
 ```
 
 它是 stdio MCP：**只吃 stdin、只写 stdout**，任何日志都会污染协议。
-协议版本 `2024-11-05`，暴露 9 个工具：
+协议版本 `2024-11-05`，暴露 10 个工具：
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
 | `ui_windows` | `all?` | 列顶层窗口 |
 | `ui_tree` | `window/pid/hwnd?`, `depth?`, `max_nodes?`, `rect?`, `compact?`, `json?`, `raw?` | 读控件树 |
 | `ui_find` | `text?`, `auto_id?`, `role?`, `exact?`, `window?` | 搜控件 |
-| `ui_act` | `window?`, `index/path/name/auto_id/role`, `action?`, `text?` | 执行动作 |
-| `ui_type` | `text`, `window?` | 输入文字 |
-| `ui_keys` | `spec`, `window?` | 发按键 |
+| `ui_act` | `action`, `window/pid/hwnd?`, `index/path/name/auto_id/role`, `text?`, `exact?`, `unique?`, `dry_run?`, `expect?`, `expect_timeout?` | 操作或预演。expect 等待同窗口新出现的可见控件全名 |
+| `ui_wait` | `window/pid/hwnd?`, `name/auto_id/role?`, `exact?`, `visible?`, `disappear?`, `wait_timeout?` | 只读等待，默认 10 秒 |
+| `ui_type` | `text`, `window/pid/hwnd?` | 输入文字 |
+| `ui_keys` | `keys`, `window/pid/hwnd?` | 发按键 |
 | `ui_launch` | `target`, `window?`, `wait?` | 启动并等窗口 |
 | `ui_snapshot` | `window?`, `save` | 存快照 |
 | `ui_diff` | `before`, `after` | 比快照 |
@@ -150,7 +151,7 @@ printf '%s\n%s\n' \
 ```
 
 应该看到两行 JSON：第一行含 `"serverInfo":{"name":"uiagent","version":"1.3.0"}`，
-第二行 `"tools"` 数组里有 9 个 `ui_*`。
+第二行 `"tools"` 数组里有 10 个 `ui_*`。
 
 **方法二：在宿主里看工具列表**。挂上之后 `ui_windows` 这类工具名应该出现在工具面板里。
 没出现就依次查：JSON 语法 → 路径是否存在 → `python` 是否在宿主 PATH 里 → 是否点了「信任」/ 重启了宿主。

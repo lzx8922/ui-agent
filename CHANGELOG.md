@@ -2,6 +2,17 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.4.0] - 2026-12-19
+
+### Added
+- CLI 与 MCP 共用控件定位和动作执行逻辑。act 支持 --dry-run 只读预演、--unique 唯一匹配和 --expect 结果验证。
+- wait / ui_wait 等待窗口或控件出现、可见或消失。验证绑定原窗口句柄与进程，结果未确认时不自动重放动作。
+- ui_type 和 ui_keys 支持指定窗口标题、PID 或 HWND。新增 12 项自动化测试和双语演示。
+
+### Changed
+- 严格 UIA 模式在关闭屏幕隔离时仍禁止键鼠注入。名称和自动化 ID 支持精确匹配，拒绝对禁用控件执行动作。
+- 继续通过 Windows UI Automation 读取结构化控件，不采集屏幕，不依赖 OCR 或视觉模型。
+
 ## [1.3.2] - 2026-12-19
 
 ### Fixed

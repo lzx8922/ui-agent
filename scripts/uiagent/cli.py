@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from . import actions as A
+from . import operations as ops
 from . import screen as S
 from . import overlay as O
 from .render import diff as diff_snap, to_json, to_markdown, to_text
@@ -45,6 +46,9 @@ def _extract_global_flags(argv: list[str]) -> tuple[dict, list[str]]:
     i = 0
     while i < len(argv):
         a = argv[i]
+        if a == "--":
+            out.extend(argv[i:])
+            break
         if a in _GLOBAL_FLAGS:
             k, v = _GLOBAL_FLAGS[a]
             opts[k] = v
@@ -104,7 +108,8 @@ def _configure_guard(opts: dict) -> None:
                  auto_switch=auto_switch, yield_ms=yield_ms, yield_wait_ms=yield_wait,
                  restore_focus=restore_focus, restore_cursor=restore_cursor,
                  no_overlay=bool(opts.get("no_overlay", False)))
-    _publish_overlay(mon, res)
+    if not opts.get("observe_only"):
+        _publish_overlay(mon, res)
 
 
 def _publish_overlay(mon, res=None) -> None:
@@ -236,38 +241,6 @@ def _fg() -> int:
     return int(ctypes.windll.user32.GetForegroundWindow())
 
 
-def _pick(ns, nodes) -> "object":
-    from .uia import Node  # noqa
-    if getattr(ns, "path", None):
-        path = tuple(int(x) for x in ns.path.split("/") if x != "")
-        for n in nodes:
-            if n.path == path:
-                return n
-        raise SystemExit(f"路径 {'/'.join(map(str, path))} 不存在")
-    if getattr(ns, "index", None) is not None:
-        for n in nodes:
-            if n.idx == ns.index:
-                return n
-        raise SystemExit(f"索引 #{ns.index} 不存在（本次树只有 {len(nodes)} 个节点）")
-    name = getattr(ns, "name", None)
-    aid = getattr(ns, "auto_id", None)
-    role = getattr(ns, "role", None)
-    exact = getattr(ns, "exact", False)
-    if name or aid or role:
-        cand = [n for n in nodes
-                if (not role or n.role.lower() == role.lower())
-                and (not aid or aid.lower() in n.auto_id.lower())
-                and (not name or (n.name.lower() == name.lower() if exact
-                                  else name.lower() in n.name.lower()))]
-        if not cand:
-            raise SystemExit(f"没匹配到元素: name={name} role={role} id={aid}")
-        # 优先能点的那个
-        from .uia import INTERACTIVE
-        cand.sort(key=lambda n: (n.role not in INTERACTIVE, n.idx))
-        return cand[0]
-    raise SystemExit("需要 --index / --path / --name 之一来指定元素")
-
-
 def _meta(win: dict, nodes: list, uia: UIA) -> dict:
     return {
         "window": win.get("title", ""),
@@ -335,64 +308,29 @@ def cmd_find(ns) -> None:
 
 
 def cmd_act(ns) -> None:
-    uia, win, nodes = _open(ns)
-    node = _pick(ns, nodes)
-    if node is None:
-        raise SystemExit("未选中元素")
-    el = node.el
-    what = ns.action
-    if what == "click":
-        r = A.invoke(el)
-    elif what == "focus":
-        r = A.focus(el)
-    elif what == "toggle":
-        r = A.toggle(el)
-    elif what == "expand":
-        r = A.expand(el, collapse=False)
-    elif what == "collapse":
-        r = A.expand(el, collapse=True)
-    elif what == "setvalue":
-        if ns.text is None:
-            raise SystemExit("setvalue 需要 --text")
-        r = A.set_value(el, ns.text)
-    elif what == "info":
-        r = {"actions": A.actions_of(el), "rect": node.rect, "states": node.states}
+    if ns.dry_run or ns.unique:
+        win, nodes = ops.inspect_target(vars(ns), _OPTS.get("mon"))
     else:
-        raise SystemExit(f"未知动作: {what}")
-    time.sleep(ns.delay)
-    print(f"{what} -> {node.role} '{node.name}' : {r}")
-    if ns.then_tree:
-        _, _, after = _open(ns)
+        _, win, nodes = _open(ns)
+    print(ops.act(vars(ns), win, nodes, _OPTS.get("mon")))
+    if ns.then_tree and not ns.dry_run:
+        after = ops.observe(win, vars(ns), _OPTS.get("mon"), UIA())
         print()
         print(to_text(after, show_rect=ns.rect, drop_empty=ns.compact))
 
 
+def cmd_wait(ns) -> None:
+    print(ops.wait(vars(ns), _OPTS.get("mon")))
+
+
 def cmd_type(ns) -> None:
-    win = None
-    if ns.window or ns.pid or ns.hwnd:
-        win = match_window(ns.window, ns.pid, ns.hwnd)
-        if win is None:
-            raise SystemExit(f"没找到窗口: {ns.window or ns.pid or ns.hwnd}")
-        if _OPTS.get("mon") is not None:
-            win = _ensure_window_on_screen(win)
-        else:
-            A.activate_hwnd(win["hwnd"])
-            time.sleep(0.1)
-    print(A.type_text(ns.text, target_hwnd=(win["hwnd"] if win else None)))
+    target = ops.keyboard_target(vars(ns), _OPTS.get("mon"), _ensure_window_on_screen)
+    print(A.type_text(ns.text, target_hwnd=target))
 
 
 def cmd_key(ns) -> None:
-    win = None
-    if ns.window or ns.pid or ns.hwnd:
-        win = match_window(ns.window, ns.pid, ns.hwnd)
-        if win is None:
-            raise SystemExit(f"没找到窗口: {ns.window or ns.pid or ns.hwnd}")
-        if _OPTS.get("mon") is not None:
-            win = _ensure_window_on_screen(win)
-        else:
-            A.activate_hwnd(win["hwnd"])
-            time.sleep(0.1)
-    print(A.send_keys(ns.spec, target_hwnd=(win["hwnd"] if win else None)))
+    target = ops.keyboard_target(vars(ns), _OPTS.get("mon"), _ensure_window_on_screen)
+    print(A.send_keys(ns.spec, target_hwnd=target))
 
 
 def cmd_activate(ns) -> None:
@@ -678,7 +616,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--text", help="setvalue 时要写入的内容")
     sp.add_argument("--delay", type=float, default=0.25, help="动作后等待秒数")
     sp.add_argument("--then-tree", action="store_true", help="动作后重新打印整棵树")
+    sp.add_argument("--unique", action="store_true", help="仅对唯一窗口和唯一控件执行")
+    sp.add_argument("--dry-run", action="store_true", help="只读预演，不移窗或执行动作")
+    sp.add_argument("--expect", help="动作后等待同窗口新出现的可见控件全名")
+    sp.add_argument("--expect-timeout", type=float, default=10, help="验证等待秒数")
     sp.set_defaults(func=cmd_act)
+
+    sp = sub.add_parser("wait", help="只读等待窗口或 UIA 控件")
+    win_opts(sp)
+    sp.add_argument("--name")
+    sp.add_argument("--role")
+    sp.add_argument("--auto-id")
+    sp.add_argument("--exact", action="store_true")
+    sp.add_argument("--visible", action="store_true")
+    sp.add_argument("--disappear", action="store_true")
+    sp.add_argument("--timeout", type=float, dest="wait_timeout", default=10, help="等待秒数")
+    sp.add_argument("--raw", action="store_true")
+    sp.add_argument("-d", "--depth", type=int, default=12)
+    sp.add_argument("-m", "--max", type=int, default=1200)
+    sp.set_defaults(func=cmd_wait)
 
     sp = sub.add_parser("type", help="向当前焦点输入一段文字")
     win_opts(sp)
@@ -760,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.perf_counter()
     if getattr(ns, "cmd", None) != "screen":
         try:
+            gopts["observe_only"] = ns.cmd == "wait" or getattr(ns, "dry_run", False)
             _configure_guard(gopts)
         except S.GuardBlocked as e:
             # 3 = 让路/围栏拒绝（自动切换判定两块屏都忙、参数围栏等），调用方稍后重试
@@ -767,7 +724,7 @@ def main(argv: list[str] | None = None) -> int:
             return 3
     try:
         ns.func(ns)
-    except A.InputIncomplete as e:
+    except (A.InputIncomplete, ops.OperationError, ValueError, TimeoutError) as e:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 1
     except S.GuardBlocked as e:
