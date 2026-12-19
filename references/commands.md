@@ -1,9 +1,11 @@
+# Copyright (c) 2026 lzx8922
+# SPDX-License-Identifier: MIT
 # ui-agent 命令全量参考
 
 入口统一为：
 
 ```bash
-UI="<SKILL_DIR>"
+UI="C:/Users/86158/.workbuddy/skills/ui-agent"
 python "$UI/scripts/run.py" <子命令> [参数]
 ```
 
@@ -61,7 +63,7 @@ run.py windows --on-screen # 只列自动化屏上的窗口（配合屏幕隔离
 输出：
 
 ```
-0x00010680 pid=2348   Chrome_WidgetWin_1     记事本 @D1
+0x00010680 pid=2348   Chrome_WidgetWin_1     WorkBuddy @D1
 0x004E2810 pid=34532  CabinetWClass          Honor Share @D1
 0x00190344 pid=31940  Qt5QWindowIcon         02 SCH_K230_DK-board V1.0.pdf - WPS Office [min] @D2
 ```
@@ -162,7 +164,7 @@ run.py act -w "记事本" --path 0/3/1
 run.py act -w "浏览器" --auto-id view_1017 --action setvalue --text "yolo 论文"
 
 # 写文本
-run.py act -w "设置" --role Edit --action setvalue --text "alice@example.com"
+run.py act -w "设置" --role Edit --action setvalue --text "lzx@example.com"
 
 # 勾选 / 展开
 run.py act -w "设置" --name "显示密码" --action toggle
@@ -337,17 +339,26 @@ run.py screen --set-yield-ms 500     # 用户最近 500ms 有输入就让路（0
 run.py screen --set-wait-ms 2000     # 让路最多等 2 秒
 run.py screen --auto-move off        # 固定屏模式下禁止自动搬窗口（窗口在用户屏时直接拒绝）
 run.py screen --strict on            # 持久化 uia-only 严格模式
+run.py screen --overlay off          # 关闭悬浮窗提示（--overlay on 重开；默认开）
+run.py screen --set-overlay-ttl 180  # 悬浮窗状态多久没更新就隐藏（秒，默认 120）
+run.py screen --overlay-stop         # 立即隐藏悬浮窗并让守护进程退出
 run.py screen --move-window "记事本"  # 立即把匹配标题的窗口搬到当前生效屏（并登记为自动化窗口）
-run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / runtime
+run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / overlay / runtime
 ```
+
+**悬浮窗（v1.3）**：屏幕隔离开启时，每次操作前在生效屏右上角显示半透明小窗
+`ui-agent · 正在此屏操作 / 屏n · DISPLAYn · 原因`，自动切换换屏时跟随。
+独立常驻 daemon（`scripts/uiagent/overlay.py`），CLI/MCP 只写 `~/.uiagent/overlay.json`；
+窗口点击穿透、不抢焦点、不进任务栏，状态超过 `overlay_ttl` 未更新自动隐藏，daemon 长时间空闲自行退出。
+全局 `--no-overlay` 可单次关闭。守护进程由首次 publish 自动拉起，无需手动启动。
 
 输出要点：
 
-- `区域 (l,t)-(r,b)` 是物理像素；副屏在主屏上方时 `t` 为负（例如副屏在正上方时区域可能是 `(-200,-1440)-(2360,0)`；具体数值以 `screen` 实测为准）。
+- `区域 (l,t)-(r,b)` 是物理像素；副屏在主屏上方时 `t` 为负（本机 DISPLAY2 是 `-302,-1600 ~ 2258,0`）。
 - `偏好屏` 是配置 `screen` 解析出的理想自动化屏；`当前生效` 是自动切换后的实际自动化屏。
 - `解析:` 行说明本次为什么切/不切（如 `偏好屏 [2] 被用户占用(fullscreen) → 自动改用 [1]`）。
 - `偏好屏 [n] 状态` / `另一屏 [n] 状态` 显示占用信号：全屏窗口、播放器窗口、前台用户窗口、近期输入、光标位置。
-- 配置文件：`%USERPROFILE%\.uiagent\config.json`（环境变量 `UIAGENT_CONFIG` 可改）；
+- 配置文件：`C://Users//86158//.uiagent//config.json`（环境变量 `UIAGENT_CONFIG` 可改）；
   运行时状态 `runtime.json`（同目录）：自动化窗口/进程登记 `owned_windows`/`owned_pids`、自身注入时间 `last_self_input`。
 - 搬运窗口用 `SetWindowPos(SWP_NOZORDER|SWP_NOACTIVATE)`；最大化窗口先还原→搬→再最大化。
 - 屏号以实际枚举顺序为准；重插显示器/改排列后跑一次 `run.py screen` 确认。
@@ -403,7 +414,7 @@ stdin/stdout 上跑换行分隔 JSON-RPC（协议 `2024-11-05`），不打印任
 
 ```python
 import sys
-sys.path.insert(0, r"C:/path/to/ui-agent/scripts")
+sys.path.insert(0, r"C:/Users/86158/.workbuddy/skills/ui-agent/scripts")
 
 from uiagent.uia import UIA, match_window
 from uiagent import actions as A

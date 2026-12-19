@@ -2,7 +2,7 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
@@ -138,6 +138,10 @@ python "$UI/scripts/run.py" tree -w "记事本" -d 4 --compact
    只看光标扫过（没点任何窗口、前台仍在另一屏）**不会**触发跳屏，避免来回抖。
    **不会搬用户窗口**：用户自己开的窗口（如另一块屏上的浏览器）永远不跨屏搬移——目标窗口在另一块屏时，
    本次调用改为「跟随目标窗口」，把围栏临时套到那块屏（stderr 打印 `跟随目标窗口 … → 本次自动化屏改为 [n]`）。
+6. **悬浮窗提示（v1.3，默认开）**：每次操作前在**本次生效屏**右上角显示半透明小窗
+   `ui-agent · 正在此屏操作 / 屏n · DISPLAYn · 原因`，换屏时跟随；点击穿透、不抢焦点、不进任务栏。
+   独立常驻 daemon（`overlay.py`），状态超过 `overlay_ttl`（默认 120 秒）没更新自动隐藏。
+   `screen --overlay off` 永久关闭，`--no-overlay` 单次关闭，`screen --overlay-stop` 立即隐藏。
 
 ### 配置
 
@@ -150,13 +154,16 @@ python "$UI/scripts/run.py" screen --set 1         # 指定偏好屏号（1 或 
 python "$UI/scripts/run.py" screen --off           # 关闭隔离，回到旧行为
 python "$UI/scripts/run.py" screen --auto-switch off   # 不要自动切换，固定用偏好屏
 python "$UI/scripts/run.py" screen --set-occupy-ms 5000 # 真实输入多久内算「正在使用该屏」
+python "$UI/scripts/run.py" screen --overlay off        # 关闭悬浮窗提示（--overlay on 重开）
+python "$UI/scripts/run.py" screen --set-overlay-ttl 180 # 悬浮窗隐藏超时（秒）
+python "$UI/scripts/run.py" screen --overlay-stop       # 立即隐藏悬浮窗并让守护进程退出
 python "$UI/scripts/run.py" screen --move-window "记事本"   # 立刻把窗口挪到当前生效屏
-python "$UI/scripts/run.py" screen --json          # 机器可读（含 resolution / 占用明细）
+python "$UI/scripts/run.py" screen --json          # 机器可读（含 resolution / 占用明细 / overlay 状态）
 ```
 
 配置存 `%USERPROFILE%\.uiagent\config.json`（可用环境变量 `UIAGENT_CONFIG` 改路径）：
 `screen` / `auto_switch` / `occupy_idle_ms` / `auto_move` / `yield_ms` / `yield_wait_ms` /
-`restore_focus` / `restore_cursor` / `uia_only`。**改完对新启动的 CLI 命令生效；MCP 每次工具调用都会
+`restore_focus` / `restore_cursor` / `uia_only` / `overlay` / `overlay_ttl`。**改完对新启动的 CLI 命令生效；MCP 每次工具调用都会
 重新读配置并解析自动切换**（只有 MCP 服务进程本身还是旧代码时才需要重启宿主）。
 
 多屏布局示例：主屏 `[1]` 在 `(0,0)`，副屏放在主屏上方时其 `rect` 的 `top` 为负。屏号以 `screen` 输出为准；

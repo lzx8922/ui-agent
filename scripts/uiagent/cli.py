@@ -11,6 +11,7 @@ from pathlib import Path
 
 from . import actions as A
 from . import screen as S
+from . import overlay as O
 from .render import diff as diff_snap, to_json, to_markdown, to_text
 from .uia import UIA, match_window, top_windows
 
@@ -27,6 +28,7 @@ _GLOBAL_FLAGS = {
     "--no-switch": ("no_switch", True),
     "--no-restore-focus": ("restore_focus", False),
     "--keep-cursor": ("restore_cursor", False),
+    "--no-overlay": ("no_overlay", True),
 }
 _GLOBAL_VALUE_FLAGS = {
     "--screen": "screen",
@@ -100,7 +102,24 @@ def _configure_guard(opts: dict) -> None:
                       restore_focus=restore_focus, restore_cursor=restore_cursor)
     _OPTS.update(mon=mon, auto_move=auto_move, uia_only=uia_only, res=res, cfg=cfg,
                  auto_switch=auto_switch, yield_ms=yield_ms, yield_wait_ms=yield_wait,
-                 restore_focus=restore_focus, restore_cursor=restore_cursor)
+                 restore_focus=restore_focus, restore_cursor=restore_cursor,
+                 no_overlay=bool(opts.get("no_overlay", False)))
+    _publish_overlay(mon, res)
+
+
+def _publish_overlay(mon, res=None) -> None:
+    """把「本次自动化生效屏」发布给悬浮窗 daemon；未启用隔离/禁用时隐藏。"""
+    cfg = _OPTS.get("cfg") or S.load_config()
+    on = bool(cfg.get("overlay", True)) and not _OPTS.get("no_overlay", False)
+    try:
+        ttl = float(cfg.get("overlay_ttl", 120))
+    except (TypeError, ValueError):
+        ttl = 120.0
+    if mon is not None and on:
+        reason = (res.reason if res is not None else "")
+        O.publish(mon, enabled=True, reason=reason, ttl=ttl)
+    else:
+        O.publish(None, enabled=False, ttl=ttl)
 
 
 def _reconfigure_guard_monitor(mon) -> None:
@@ -111,6 +130,7 @@ def _reconfigure_guard_monitor(mon) -> None:
                       yield_wait_ms=int(_OPTS.get("yield_wait_ms", 1200)),
                       restore_focus=bool(_OPTS.get("restore_focus", True)),
                       restore_cursor=bool(_OPTS.get("restore_cursor", True)))
+    _publish_overlay(mon, _OPTS.get("res"))
 
 
 def _ensure_window_on_screen(win: dict) -> dict:
@@ -465,6 +485,17 @@ def cmd_screen(ns) -> None:
     ms = S.get_monitors()
     cfg = S.load_config()
     changed = False
+    if getattr(ns, "overlay_stop", False):
+        O.stop()
+        print("已隐藏悬浮窗（守护进程将退出）")
+    if getattr(ns, "overlay_choice", None):
+        cfg["overlay"] = ns.overlay_choice == "on"
+        changed = True
+        if not cfg["overlay"]:
+            O.stop()
+    if getattr(ns, "set_overlay_ttl", None) is not None:
+        cfg["overlay_ttl"] = max(1, int(ns.set_overlay_ttl))
+        changed = True
     if getattr(ns, "off", False):
         cfg["screen"] = None
         changed = True
@@ -519,6 +550,8 @@ def cmd_screen(ns) -> None:
                 "owned_pids": len(rt.get("owned_pids") or {}),
             },
             "guard": A.guard_state(),
+            "overlay": {k: O.state().get(k) for k in
+                        ("enabled", "label", "device", "daemon_pid", "reason", "ttl")},
         }, ensure_ascii=False, indent=1))
         return
 
@@ -535,6 +568,7 @@ def cmd_screen(ns) -> None:
         print("  开启：run.py screen --set auto     # auto = 偏好非主屏 + 自动切换（推荐）")
         print("        也可 --set 2 / --set primary / --set secondary / --set off")
         print("  自动切换：run.py screen --auto-switch on|off（默认 on，仅 screen 启用时有效）")
+        print(f"  悬浮窗：run.py screen --overlay on|off（默认 on；开启隔离后在该屏显示提示）")
     else:
         pref = res.prefer
         print(f"  偏好屏: {spec} → [{pref.index}] {pref.device} {pref.width}x{pref.height}"
@@ -556,6 +590,10 @@ def cmd_screen(ns) -> None:
             print(f"  另一屏 [{res.other.index}] 状态: {_occ_brief(res.other_occ)}")
         print(f"  auto_move={cfg['auto_move']}  yield_ms={cfg['yield_ms']}  yield_wait_ms={cfg['yield_wait_ms']}  "
               f"restore_focus={cfg['restore_focus']}  restore_cursor={cfg['restore_cursor']}  uia_only={cfg['uia_only']}")
+        ov = O.state()
+        print(f"  悬浮窗: overlay={cfg.get('overlay', True)}  ttl={cfg.get('overlay_ttl', 120)}s  "
+              f"守护进程={'运行中' if O.daemon_alive() else '未运行'}  "
+              f"当前显示={ov.get('label') or '无'}（--overlay off 关闭 / --overlay-stop 立即隐藏）")
         print("  隔离状态: 已启用（窗口摆到当前生效屏；坐标点击/键盘输入仅限该屏；"
               "物理键鼠前等用户空闲，事后还原光标和焦点）")
 
@@ -583,7 +621,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="把 Windows 界面读成文本树，并按索引/名字操作控件（不用截图）。",
         epilog="全局开关（可放在子命令前或后）：--screen 2|auto|primary|off  --no-switch  --uia-only  "
                "--no-yield  --yield-ms N  --wait-ms N  --occupy-ms N  --no-move  --keep-cursor  "
-               "--no-restore-focus。屏幕隔离与自动切换设置见 `screen` 子命令。",
+               "--no-restore-focus  --no-overlay。屏幕隔离/自动切换/悬浮窗设置见 `screen` 子命令。",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -689,6 +727,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="真实用户输入在这个毫秒内算「正在使用该屏」（默认 5000）")
     sp.add_argument("--strict", dest="strict_choice", choices=["on", "off"],
                     help="严格模式：禁用一切鼠标/键盘注入，只走 UIA pattern")
+    sp.add_argument("--overlay", dest="overlay_choice", choices=["on", "off"],
+                    help="悬浮窗提示（默认 on）：在自动化生效屏显示「ui-agent 正在此屏操作」")
+    sp.add_argument("--set-overlay-ttl", dest="set_overlay_ttl", type=int,
+                    help="悬浮窗状态多久没更新就隐藏（秒，默认 120）")
+    sp.add_argument("--overlay-stop", action="store_true",
+                    help="立即隐藏悬浮窗并让守护进程退出")
     sp.add_argument("--move-window", metavar="TITLE", help="立即把匹配标题的窗口搬到自动化屏")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(func=cmd_screen)

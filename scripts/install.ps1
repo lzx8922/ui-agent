@@ -15,7 +15,7 @@
 
 [CmdletBinding()]
 param(
-    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor", "trae"),
+    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor", "trae", "antigravity"),
     [string[]]$Extra = @(),
     [switch]$Copy,
     [switch]$Remove,
@@ -34,6 +34,9 @@ $known = [ordered]@{
     codex     = @{ Root = (Join-Path $home_ ".codex\skills");            Parent = (Join-Path $home_ ".codex") }
     cursor    = @{ Root = (Join-Path $home_ ".cursor\skills");           Parent = (Join-Path $home_ ".cursor") }
     trae      = @{ Root = (Join-Path $home_ ".trae-cn\skills");          Parent = (Join-Path $home_ ".trae-cn") }
+    # Google Antigravity (App/IDE/CLI share this global dir; CLI also scans antigravity-cli/skills)
+    antigravity = @{ Root = (Join-Path $home_ ".gemini\config\skills");  Parent = (Join-Path $home_ ".gemini") }
+    antigravity-cli = @{ Root = (Join-Path $home_ ".gemini\antigravity-cli\skills"); Parent = (Join-Path $home_ ".gemini\antigravity-cli") }
 }
 
 $roots = New-Object System.Collections.Generic.List[string]

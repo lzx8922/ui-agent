@@ -31,6 +31,9 @@ jobs:
       - name: Auto-switch logic tests (synthetic, no dual monitor needed)
         run: python scripts/tests/test_autoswitch.py
 
+      - name: Overlay state tests (synthetic, no window popped)
+        run: python scripts/tests/test_overlay.py
+
       - name: CLI smoke test
         run: |
           python scripts/run.py --version

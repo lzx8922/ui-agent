@@ -245,6 +245,8 @@ DEFAULT_CONFIG = {
     "restore_focus": True,     # 物理键鼠后把焦点还给原来的窗口
     "restore_cursor": True,    # 物理鼠标点击后把光标挪回原位
     "uia_only": False,         # True=禁用一切鼠标/键盘注入，只做 UIA pattern
+    "overlay": True,           # 在自动化生效屏显示「ui-agent 正在此屏操作」悬浮窗（v1.3）
+    "overlay_ttl": 120,        # 悬浮窗状态多久没更新就隐藏（秒）
 }
 
 

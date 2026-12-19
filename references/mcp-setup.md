@@ -149,7 +149,7 @@ printf '%s\n%s\n' \
   | python -X utf8 "<SKILL_DIR>/scripts/run.py" mcp
 ```
 
-应该看到两行 JSON：第一行含 `"serverInfo":{"name":"uiagent","version":"1.2.0"}`，
+应该看到两行 JSON：第一行含 `"serverInfo":{"name":"uiagent","version":"1.3.0"}`，
 第二行 `"tools"` 数组里有 9 个 `ui_*`。
 
 **方法二：在宿主里看工具列表**。挂上之后 `ui_windows` 这类工具名应该出现在工具面板里。

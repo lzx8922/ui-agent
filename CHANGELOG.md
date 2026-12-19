@@ -2,6 +2,22 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.3.0] - 2026-12-19
+
+### Added
+- **悬浮窗提示（overlay）**：每次操作前在「本次自动化生效屏」右上角显示半透明小窗
+  `ui-agent · 正在此屏操作 / 屏n · DISPLAYn · 原因`，一眼看清自动化在哪块屏；自动切换换屏时跟随。
+  - 独立常驻 daemon（`scripts/uiagent/overlay.py`），CLI/MCP 只写 `~/.uiagent/overlay.json`；窗口点击穿透、
+    不抢焦点、不进任务栏、自动切换 DPI 感知。状态超过 TTL 未更新自动隐藏，daemon 长时间空闲自行退出。
+  - 新配置：`overlay`（默认 `true`）、`overlay_ttl`（默认 `120` 秒）。
+  - 新开关：全局 `--no-overlay`；`screen --overlay on|off`、`screen --set-overlay-ttl N`、`screen --overlay-stop`。
+  - `screen` / `screen --json` 显示悬浮窗守护进程状态。
+- `scripts/uiagent/overlay.py` 加入源码与 Agent Skill 安装（各宿主 junction 同步）。
+
+### Changed
+- 支持 **Google Antigravity**（App / IDE / CLI）：安装脚本新增 `antigravity` 目标，
+  junction 挂到 `~/.gemini/config/skills/` 与 `~/.gemini/antigravity-cli/skills/`。
+
 ## [1.2.0] - 2026-12-17
 
 ### Added

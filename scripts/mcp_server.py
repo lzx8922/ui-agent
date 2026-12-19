@@ -28,6 +28,7 @@ from uiagent import screen as _scr                              # noqa: E402
 _scr.set_dpi_awareness()                                        # noqa: E402
 
 from uiagent import actions as A                                  # noqa: E402
+from uiagent import overlay as O                                   # noqa: E402
 from uiagent.render import diff as diff_snap, to_json, to_text     # noqa: E402
 from uiagent.uia import INTERACTIVE, UIA, match_window, top_windows  # noqa: E402
 
@@ -44,6 +45,7 @@ def _refresh_guard() -> None:
     if _scr.is_off(spec):
         _MON, _RES = None, None
         A.configure_guard(None)
+        O.publish(None, enabled=False)
         return
     auto_sw = bool(_CFG.get("auto_switch", True))
     occupy_ms = int(_CFG.get("occupy_idle_ms", 5000) or 0)
@@ -51,6 +53,7 @@ def _refresh_guard() -> None:
     if res.blocked:
         _MON, _RES = None, res
         A.configure_guard(None)
+        O.publish(None, enabled=False)
         raise _scr.GuardBlocked(
             f"自动切换：{res.reason}。本次未执行，请稍后重试（或先把 config.json 的 auto_switch 关掉）")
     _MON, _RES = res.effective, res
@@ -65,6 +68,15 @@ def _apply_guard(mon) -> None:
         restore_focus=bool(_CFG.get("restore_focus", True)),
         restore_cursor=bool(_CFG.get("restore_cursor", True)),
     )
+    # 悬浮窗：仅当屏幕隔离开启且 config.overlay 未关闭时显示
+    try:
+        ttl = float(_CFG.get("overlay_ttl", 120))
+    except (TypeError, ValueError):
+        ttl = 120.0
+    if mon is not None and bool(_CFG.get("overlay", True)):
+        O.publish(mon, enabled=True, reason=(_RES.reason if _RES is not None else ""), ttl=ttl)
+    else:
+        O.publish(None, enabled=False, ttl=ttl)
 
 
 try:
@@ -74,7 +86,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.2.0"}
+SERVER = {"name": "uiagent", "version": "1.3.0"}
 
 UIA_ = None
 

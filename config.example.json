@@ -7,5 +7,7 @@
   "yield_wait_ms": 1200,
   "restore_focus": true,
   "restore_cursor": true,
-  "uia_only": false
+  "uia_only": false,
+  "overlay": true,
+  "overlay_ttl": 120
 }

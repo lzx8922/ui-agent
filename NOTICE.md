@@ -23,7 +23,7 @@ Copyright © 2026 **lzx8922** (https://github.com/lzx8922)
 
 仓库根目录的 [`CITATION.cff`](CITATION.cff) 可直接用于 GitHub 的「Cite this repository」功能，或手工按下列格式引用：
 
-> lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.2.0) [Computer software]. https://github.com/lzx8922/ui-agent
+> lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.3.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 ## 灵感来源 / Inspiration
 

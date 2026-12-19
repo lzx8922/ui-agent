@@ -49,6 +49,7 @@ click -> Button '最大化' : invoked
   - 目标窗口限制在「自动化屏」内；用户自己的窗口不会被跨屏搬移（目标在另一块屏时本次跟随它所在的屏）；
   - 物理键鼠前先等用户空闲，操作后还原光标和原前台窗口；`--uia-only` 严格模式零键鼠注入；
   - **自动切换**：偏好屏被用户占用（全屏视频、视频播放器窗口、前台用户窗口）时自动改用另一块屏，解除后自动切回；两块都忙则让路（退出码 3）。自动切换模式下**不搬用户窗口**——目标在另一块屏就跟随过去。
+- **悬浮窗提示（v1.3）**：在「本次生效屏」右上角显示半透明小窗 `ui-agent · 正在此屏操作`，换屏时跟随；点击穿透、不抢焦点，状态超时自动隐藏。`screen --overlay off` 关闭。详见[配置](#配置)。
 - **MCP 服务器**：stdio JSON-RPC，暴露 9 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
 - **Agent Skill**：根目录 `SKILL.md` 是给智能体看的操作手册与命令参考，`scripts/install.ps1` 一条命令用目录联接装到各宿主。
 - **轻量依赖**：Python 标准库 + `comtypes`，无网络、无后台服务、无遥测。
@@ -123,7 +124,7 @@ python scripts\run.py windows --on-screen
 `SKILL.md` 所在目录即 skill 根目录。用脚本把本仓库链接到各宿主的 skills 目录（junction，**改一份所有宿主同步**）：
 
 ```powershell
-# 默认链接到所有已安装的宿主：workbuddy / opencode / claude / codex / cursor / trae（未安装的自动跳过）
+# 默认链接到所有已安装的宿主：workbuddy / opencode / claude / codex / cursor / trae / antigravity（未安装的自动跳过）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 
 # 只装指定宿主
@@ -144,6 +145,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 | Codex CLI | `%USERPROFILE%\.codex\skills\ui-agent` |
 | Cursor | `%USERPROFILE%\.cursor\skills\ui-agent` |
 | TRAE CN | `%USERPROFILE%\.trae-cn\skills\ui-agent` |
+| Google Antigravity | `%USERPROFILE%\.gemini\config\skills\ui-agent`（App/IDE/CLI 共享），CLI 另读 `%USERPROFILE%\.gemini\antigravity-cli\skills\ui-agent` |
 
 装完**新开一个会话**（宿主一般在启动时扫描 skills）。也可以手工把整个仓库复制到对应目录并命名为 `ui-agent`。
 
@@ -179,6 +181,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 | `restore_focus` | `true` | 物理键鼠操作后还原原前台窗口 |
 | `restore_cursor` | `true` | 坐标点击后还原光标位置 |
 | `uia_only` | `false` | 严格模式：禁用一切键鼠注入，只走 UIA pattern |
+| `overlay` | `true` | 在生效屏显示「正在此屏操作」悬浮窗（v1.3） |
+| `overlay_ttl` | `120` | 悬浮窗状态多久（秒）没更新就自动隐藏 |
 
 运行时状态存同目录 `runtime.json`：`owned_windows` / `owned_pids`（自动化操作过的窗口与拉起的进程，TTL 12 小时）、
 `last_self_input`（自己注入键鼠的时间戳，用于区分真实用户输入）。可随时删除，会自动重建。
@@ -195,6 +199,9 @@ python scripts\run.py screen --set primary        # 偏好主屏 + 自动切换
 python scripts\run.py screen --off                # 关闭隔离
 python scripts\run.py screen --auto-switch off    # 固定用偏好屏，不自动切换
 python scripts\run.py screen --set-occupy-ms 5000 # 调「正在使用」判定阈值
+python scripts\run.py screen --overlay off        # 关闭悬浮窗（--overlay on 重开）
+python scripts\run.py screen --set-overlay-ttl 180 # 悬浮窗隐藏超时（秒）
+python scripts\run.py screen --overlay-stop       # 立即隐藏并让守护进程退出
 ```
 
 **自动切换判定**（每次调用前实时计算）：偏好屏出现以下任一情况即视为被用户占用 → 改用另一块屏：
@@ -260,7 +267,7 @@ ui-agent/
 │  ├─ bootstrap.ps1          环境引导
 │  ├─ install.ps1            多宿主安装
 │  ├─ tests/                 自测
-│  └─ uiagent/               核心代码（uia.py / actions.py / screen.py / render.py / cli.py）
+│  └─ uiagent/               核心代码（uia.py / actions.py / screen.py / overlay.py / render.py / cli.py）
 └─ references/               commands.md / mcp-setup.md / pitfalls.md
 ```
 
@@ -296,7 +303,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.2.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.3.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。
