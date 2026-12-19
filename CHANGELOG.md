@@ -2,6 +2,18 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.3.1] - 2026-12-19
+
+### Added
+- **悬浮窗头像**：悬浮窗左侧显示 GitHub 头像（`lzx8922`），去色后染成与窗口一致的青色，
+  融入悬浮窗配色；资源为 `assets/avatar.bmp`，加载失败自动降级为原青色竖条，不影响主功能。
+- **Release Notes 自动提取**：发版时优先从 `CHANGELOG.md` 提取对应版本段落作为 GitHub Release 正文
+  （含 Added/Changed/Fixed 明细与 Full Changelog 对比链接）；无 CHANGELOG 记录时回退到 GitHub 自动生成。
+  新增 `.github/scripts/release_notes.py`。
+
+### Changed
+- CI / 发版流程的测试步骤纳入 `test_overlay.py`。
+
 ## [1.3.0] - 2026-12-19
 
 ### Added

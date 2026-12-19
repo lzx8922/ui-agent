@@ -62,6 +62,9 @@ DT_LEFT = 0x00000000
 DT_VCENTER = 0x00000004
 DT_SINGLELINE = 0x00000020
 DT_NOCLIP = 0x00000100
+IMAGE_BITMAP = 0
+LR_LOADFROMFILE = 0x00000010
+SRCCOPY = 0x00CC0020
 DEFAULT_CHARSET = 1
 CLEARTYPE_QUALITY = 5
 FW_NORMAL = 400
@@ -69,7 +72,10 @@ FW_BOLD = 700
 TRANSPARENT_BK = 1
 ERROR_ALREADY_EXISTS = 183
 
-WIN_W, WIN_H = 340, 62
+WIN_W, WIN_H = 392, 62     # 左侧头像区 + 文字区
+AVATAR_SIZE = 40           # 头像边长（正方形，背景与窗口同色，直接 BitBlt）
+AVATAR_PAD = 12            # 头像距窗口左边缘
+TEXT_X = AVATAR_PAD + AVATAR_SIZE + 10  # 文字起始 x
 DEFAULT_TTL = 120.0        # 状态多久没更新就隐藏（秒）
 DAEMON_IDLE_EXIT = 1800.0  # 多久没更新 daemon 自行退出（秒）
 TIMER_MS = 500
@@ -152,6 +158,16 @@ user32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
 user32.FillRect.restype = ctypes.c_int
 user32.DrawTextW.argtypes = [wt.HDC, wt.LPCWSTR, ctypes.c_int, ctypes.POINTER(wt.RECT), wt.UINT]
 user32.DrawTextW.restype = ctypes.c_int
+user32.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT,
+                              ctypes.c_int, ctypes.c_int, wt.UINT]
+user32.LoadImageW.restype = wt.HBITMAP
+gdi32.BitBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                         wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]
+gdi32.BitBlt.restype = wt.BOOL
+gdi32.CreateCompatibleDC.argtypes = [wt.HDC]
+gdi32.CreateCompatibleDC.restype = wt.HDC
+gdi32.DeleteDC.argtypes = [wt.HDC]
+gdi32.DeleteDC.restype = wt.BOOL
 
 kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
 kernel32.GetModuleHandleW.restype = wt.HMODULE
@@ -286,6 +302,28 @@ _mutex = None
 _wndproc_ref = None  # 防止回调对象被 GC
 
 
+_AVATAR_BMP = None  # 缓存 HBITMAP（daemon 进程内只加载一次）
+_AVATAR_TRIED = False
+
+
+def _avatar_bitmap():
+    """加载头像 BMP（找不到/损坏则返回 None，悬浮窗降级为纯文字）。"""
+    global _AVATAR_BMP, _AVATAR_TRIED
+    if _AVATAR_TRIED:
+        return _AVATAR_BMP
+    _AVATAR_TRIED = True
+    try:
+        p = Path(__file__).resolve().parent / "assets" / "avatar.bmp"
+        if not p.exists():
+            return None
+        h = user32.LoadImageW(0, str(p), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE)
+        if h:
+            _AVATAR_BMP = h
+        return _AVATAR_BMP
+    except Exception:
+        return None
+
+
 def _font(height: int, bold: bool):
     return gdi32.CreateFontW(
         -height, 0, 0, 0, FW_BOLD if bold else FW_NORMAL,
@@ -301,15 +339,30 @@ def _draw(hdc: int) -> None:
     brush = gdi32.CreateSolidBrush(C_BG)
     user32.FillRect(hdc, ctypes.byref(full), brush)
     gdi32.DeleteObject(brush)
-    bar = wt.RECT(0, 0, 6, WIN_H)
-    brush2 = gdi32.CreateSolidBrush(C_ACCENT)
-    user32.FillRect(hdc, ctypes.byref(bar), brush2)
-    gdi32.DeleteObject(brush2)
+
+    # 左侧头像（GitHub 头像去色后融入窗配色）；失败则降级为青色竖条
+    bmp = _avatar_bitmap()
+    if bmp:
+        try:
+            memdc = gdi32.CreateCompatibleDC(hdc)
+            old = gdi32.SelectObject(memdc, bmp)
+            y = (WIN_H - AVATAR_SIZE) // 2
+            gdi32.BitBlt(hdc, AVATAR_PAD, y, AVATAR_SIZE, AVATAR_SIZE,
+                         memdc, 0, 0, SRCCOPY)
+            gdi32.SelectObject(memdc, old)
+            gdi32.DeleteDC(memdc)
+        except Exception:
+            bmp = None
+    if not bmp:
+        bar = wt.RECT(0, 0, 6, WIN_H)
+        brush2 = gdi32.CreateSolidBrush(C_ACCENT)
+        user32.FillRect(hdc, ctypes.byref(bar), brush2)
+        gdi32.DeleteObject(brush2)
 
     f1 = _font(17, True)
     old1 = gdi32.SelectObject(hdc, f1)
     gdi32.SetTextColor(hdc, C_TITLE)
-    r1 = wt.RECT(20, 6, WIN_W - 14, 30)
+    r1 = wt.RECT(TEXT_X, 6, WIN_W - 14, 30)
     user32.DrawTextW(hdc, _title, -1, ctypes.byref(r1),
                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP)
     gdi32.SelectObject(hdc, old1)
@@ -318,7 +371,7 @@ def _draw(hdc: int) -> None:
     f2 = _font(12, False)
     old2 = gdi32.SelectObject(hdc, f2)
     gdi32.SetTextColor(hdc, C_SUB)
-    r2 = wt.RECT(20, 30, WIN_W - 14, 56)
+    r2 = wt.RECT(TEXT_X, 30, WIN_W - 14, 56)
     user32.DrawTextW(hdc, _sub, -1, ctypes.byref(r2),
                      DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP)
     gdi32.SelectObject(hdc, old2)

@@ -86,7 +86,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.3.0"}
+SERVER = {"name": "uiagent", "version": "1.3.1"}
 
 UIA_ = None
 

@@ -2,13 +2,15 @@ name: release
 
 # 机器人自动发版：
 #  1) push 到 main：读取 scripts/uiagent/__init__.py 的 __version__；若该版本还没有对应的 vX.Y.Z tag，
-#     自动跑测试、打包 zip、创建 tag + GitHub Release（自动生成 release notes）。
+#     自动跑测试、打包 zip、创建 tag + GitHub Release。
 #     若版本号没变且 tag 已存在 → 直接跳过（绿色通过）。
 #  2) 手动触发（Actions -> release -> Run workflow）：选择 bump = patch/minor/major/none，
 #     机器人自动改版本号三处文件、提交并推送 "chore(release): vX.Y.Z"，再发 Release。
 #
 # 需要在仓库 Settings -> Actions -> General -> Workflow permissions 选择 "Read and write permissions"。
-# 发布说明由 GitHub 自动生成（基于合并的 PR 标题）；也可手动编辑 Release 描述。
+# 发布说明优先从 CHANGELOG.md 提取对应版本段落（.github/scripts/release_notes.py），
+# 包含该版本 Added/Changed/Fixed 明细 + Full Changelog 对比链接；若 CHANGELOG 无该版本记录，
+# 回退到 GitHub 自动生成（基于 PR/提交）。发版前请先在 CHANGELOG.md 写好该版本更新内容。
 env:
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
@@ -81,6 +83,7 @@ jobs:
         run: |
           python -m compileall -q scripts
           python scripts/tests/test_autoswitch.py
+          python scripts/tests/test_overlay.py
           python scripts/run.py --version
           python scripts/run.py windows
 
@@ -106,6 +109,20 @@ jobs:
           git archive --format=zip --prefix="ui-agent/" -o "dist/ui-agent-${{ steps.ver.outputs.version }}.zip" HEAD
           ls -la dist
 
+      - name: Build release notes from CHANGELOG
+        if: steps.ver.outputs.needs_release == 'true'
+        id: notes
+        shell: bash
+        run: |
+          VERSION="${{ steps.ver.outputs.version }}"
+          if python .github/scripts/release_notes.py "$VERSION" -o dist/release_notes.md; then
+            echo "source=changelog" >> "$GITHUB_OUTPUT"
+            echo "Using CHANGELOG section for v$VERSION."
+          else
+            echo "source=auto" >> "$GITHUB_OUTPUT"
+            echo "No CHANGELOG entry -> GitHub will auto-generate notes."
+          fi
+
       - name: Create tag and GitHub Release
         if: steps.ver.outputs.needs_release == 'true'
         shell: bash
@@ -113,7 +130,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="${{ steps.ver.outputs.version }}"
-          gh release create "v$VERSION" "dist/ui-agent-$VERSION.zip" \
-            --target "$(git rev-parse HEAD)" \
-            --title "v$VERSION" \
-            --generate-notes
+          if [ "${{ steps.notes.outputs.source }}" = "changelog" ]; then
+            gh release create "v$VERSION" "dist/ui-agent-$VERSION.zip" \
+              --target "$(git rev-parse HEAD)" \
+              --title "v$VERSION" \
+              --notes-file dist/release_notes.md
+          else
+            gh release create "v$VERSION" "dist/ui-agent-$VERSION.zip" \
+              --target "$(git rev-parse HEAD)" \
+              --title "v$VERSION" \
+              --generate-notes
+          fi
