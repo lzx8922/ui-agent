@@ -41,7 +41,7 @@ click -> Button '最大化' : invoked
 
 ## 功能特性
 
-- **读界面**：`windows` 列顶层窗口；`tree` 输出带索引的控件树；`find` 按文字/角色/automation id 搜索；`diff` 比较前后快照；`watch` 轮询界面增量变化。
+- **读界面**：`windows` 列顶层窗口；`tree` 输出带索引的控件树；`find` 按文字/角色/automation id 搜索；`diff` 比较前后快照；`watch` 监听事件并定时复查界面变化。
 - **操作控件**：`act` 支持 `click` / `focus` / `toggle` / `expand` / `collapse` / `setvalue` / `info`，**pattern 优先**，只有控件不支持 pattern 时才退回坐标点击。
 - **键鼠输入**：`type` 使用 Unicode `SendInput` 注入中文/符号/换行，不写剪贴板；`key` 支持 `^s`、`%{F4}`、`{ENTER}`、`+{TAB}` 等写法。
 - **多屏隔离与自动切换（v1.2）**：
@@ -50,7 +50,7 @@ click -> Button '最大化' : invoked
   - 物理键鼠前先等用户空闲，操作后还原光标和原前台窗口；`--uia-only` 严格模式零键鼠注入；
   - **自动切换**：偏好屏被用户占用（全屏视频、视频播放器窗口、前台用户窗口）时自动改用另一块屏，解除后自动切回；两块都忙则让路（退出码 3）。自动切换模式下**不搬用户窗口**——目标在另一块屏就跟随过去。
 - **玻璃悬浮窗（v1.5）** 支持启动提示、用户接管、完成淡出与双击 Esc 暂停。
-- **MCP 服务器**：stdio JSON-RPC，暴露 10 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
+- **MCP 服务器**：stdio JSON-RPC，默认暴露 11 个 `ui_*` 工具；每次 `tools/call` 前重新解析配置与屏幕状态。
 - **Agent Skill**：根目录 `SKILL.md` 是给智能体看的操作手册与命令参考，`scripts/install.ps1` 一条命令用目录联接装到各宿主。
 - **轻量依赖**：Python 标准库 + `comtypes`，无网络、无后台服务、无遥测。
 
@@ -82,6 +82,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 ```
 
 ## 常用命令
+
+### OpenCode 2 专用代理与人工接管（v1.6.0）
+
+在技能根目录运行 `python scripts/setup_opencode.py`，重载 OpenCode 后选择 **ui-agent**。仅支持普通 JSON。安装器保留已有配置，若 `uia` 或 `ui-agent` 同名配置不同则停止。移除时只删除新增的 `agents.ui-agent` 和 `mcp.servers.uia`。
+
+- 专用代理默认拒绝其他工具，只允许列窗口、读树、查找、等待、执行控件动作和人工接管。受限服务固定副屏、禁用模拟键鼠和抢焦点，要求唯一可见目标。普通代理的其他工具仍由各自权限控制。
+- 遇可识别的验证提示时暂停。也可主动运行 `python scripts/run.py handoff`。本人处理后运行 `python scripts/run.py resume`，不会自动重放。检测依赖可见的 UIA 标签，有漏报和误报的可能。请勿用来绕过站点验证。
+- `wait` 和 `watch` 订阅目标控件树的结构和属性变化，并定期复查。事件不可用时使用轮询。没有截图或 OCR 路径。
+- 日志保存在配置同目录的 `audit.jsonl`，默认位于 `~/.uiagent`。只记录 UTC 时间、入口、命令、动作、已知执行方式和状态，约 512 KiB 时轮换，保留一份旧文件。宿主自身的日志和模型上下文另计。
 
 ### 副屏后台模式（v1.5.1）
 
@@ -195,7 +204,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 }
 ```
 
-工具：`ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`。
+工具：`ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff` `ui_handoff`。
 各宿主的配置位置、opencode 的数组式 `command`、TOML 写法与验证方法见 [`references/mcp-setup.md`](references/mcp-setup.md)。
 
 ## 配置
@@ -341,7 +350,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.5.1) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。

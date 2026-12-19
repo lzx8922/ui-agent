@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import control
+from . import control, safety
 from . import actions as A
 from . import operations as ops
 from . import screen as S
@@ -394,22 +394,31 @@ def cmd_diff(ns) -> None:
 
 
 def cmd_watch(ns) -> None:
-    """轮询：界面一变化就打印增量，适合等加载完成。"""
-    uia, win, nodes = _open(ns)
+    """Wake on UIA changes and periodically resync, pinned to the same process."""
+    args, mon = vars(ns), _OPTS.get("mon")
+    interval = ops.seconds(ns.interval)
+    if interval <= 0:
+        raise ops.OperationError("interval 必须大于 0")
+    win, nodes = ops.inspect_target(args, mon)
     prev = json.loads(to_json(nodes))
-    print(f"watch '{win.get('title','')}' every {ns.interval}s, Ctrl+C 退出")
+    print(f"watch hwnd={win['hwnd']} UIA + {interval:g}s, Ctrl+C 退出", flush=True)
+    uia = UIA()
     try:
-        while True:
-            control.check()
-            time.sleep(ns.interval)
-            control.check()
-            uia, win, nodes = _open(ns)
-            cur = json.loads(to_json(nodes))
-            if not ns.all:
-                d = diff_snap(prev, cur)
-                if d != "界面无变化":
-                    print(f"\n[{time.strftime('%H:%M:%S')}] {d}")
-            prev = cur
+        with ops.Changes() as events:
+            events.bind(win["hwnd"])
+            while True:
+                control.check()
+                events.sleep(interval)
+                control.check()
+                current = ops.resolve({"hwnd": win["hwnd"]}, unique=True)
+                if not current or current["pid"] != win["pid"]:
+                    raise ops.OperationError("原窗口已关闭或进程已变化")
+                nodes = ops.observe(current, args, mon, uia)
+                cur = json.loads(to_json(nodes))
+                delta = diff_snap(prev, cur)
+                if ns.all or delta != "界面无变化":
+                    print(f"\n[{time.strftime('%H:%M:%S')}] {delta}", flush=True)
+                prev = cur
     except KeyboardInterrupt:
         print("\nstopped")
 
@@ -626,6 +635,7 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--save", help="把快照存成 JSON 文件")
         sp.add_argument("--timeout", type=int, default=2000, help="单次 COM 超时 ms")
 
+    sub.add_parser("handoff", help="暂停并交给用户手动处理验证或授权")
     sub.add_parser("pause", help="暂停当前用户所有共用配置的 UI-Agent 任务")
     sub.add_parser("resume", help="确认状态后允许后续操作，不回放旧任务")
     sp = sub.add_parser("windows", help="列出所有顶层窗口")
@@ -706,7 +716,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("after")
     sp.set_defaults(func=cmd_diff)
 
-    sp = sub.add_parser("watch", help="轮询窗口，界面变化时打印增量")
+    sp = sub.add_parser("watch", help="订阅 UIA 事件，定时复查，界面变化时打印增量")
     tree_opts(sp)
     sp.add_argument("--interval", type=float, default=1.0)
     sp.add_argument("--all", action="store_true", help="连没变化的轮次也打印")
@@ -761,13 +771,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 2
     ns = build_parser().parse_args(rest)
-    if ns.cmd in ("pause", "resume"):
-        if ns.cmd == "pause":
+    safety.begin()
+    if ns.cmd in ("pause", "resume", "handoff"):
+        if ns.cmd == "handoff":
+            print(safety.handoff())
+        elif ns.cmd == "pause":
             control.pause()
             print("UI-Agent 已暂停。已发送的动作无法撤回。")
         else:
             control.resume()
             print("已允许后续操作。不会重放之前的任务。")
+        safety.record("cli", ns.cmd, "handoff" if ns.cmd == "handoff" else "ok")
         return 0
     t0 = time.perf_counter()
     preview = ns.cmd == "wait" or getattr(ns, "dry_run", False)
@@ -775,6 +789,7 @@ def main(argv: list[str] | None = None) -> int:
                or bool(getattr(ns, "move_window", None)))
     O.begin(ns.cmd)
     completed = False
+    status = "error"
     try:
         with control.exclusive(mutable):
             if ns.cmd != "screen":
@@ -784,17 +799,23 @@ def main(argv: list[str] | None = None) -> int:
                 _configure_guard(gopts)
             ns.func(ns)
             completed = True
+            status = "preview" if getattr(ns, "dry_run", False) else "ok"
+            if ns.cmd in ("key", "type"):
+                safety.dispatched("typed")
     except control.Paused as e:
+        status = "handoff" if "[HANDOFF_REQUIRED]" in str(e) else "blocked"
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 3
     except (A.InputIncomplete, ops.OperationError, ValueError, TimeoutError) as e:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 1
     except S.GuardBlocked as e:
+        status = "blocked"
         # 3 = 本次让路/被围栏拦截，未执行；调用方可以稍后重试
         print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)
         return 3
     finally:
+        safety.record("cli", ns.cmd, status, getattr(ns, "action", None))
         if not getattr(ns, "preview_overlay", False):
             O.finish(completed)
     if getattr(ns, "verbose", False):

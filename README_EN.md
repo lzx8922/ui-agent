@@ -43,7 +43,7 @@ fill forms, click buttons, wait for dialogs, read results, batch operations. For
 
 ## Features
 
-- **Read**: `windows` lists top-level windows; `tree` outputs an indexed control tree; `find` searches by text / role / automation id; `diff` compares snapshots; `watch` polls for UI changes.
+- **Read**: `windows` lists top-level windows; `tree` outputs an indexed control tree; `find` searches by text / role / automation id; `diff` compares snapshots; `watch` watches for UIA events with periodic rechecks.
 - **Act**: `act` supports `click` / `focus` / `toggle` / `expand` / `collapse` / `setvalue` / `info`, **pattern-first** — only falls back to coordinate clicks when a control has no pattern.
 - **Input**: `type` injects Unicode (CJK, symbols, newlines) via `SendInput`, without touching the clipboard; `key` supports `^s`, `%{F4}`, `{ENTER}`, `+{TAB}`, etc.
 - **Multi-monitor isolation + auto-switch (v1.2)**:
@@ -52,7 +52,7 @@ fill forms, click buttons, wait for dialogs, read results, batch operations. For
   - Before any physical mouse/keyboard input, waits for the user to be idle, then restores cursor and foreground window; `--uia-only` forbids all physical injection.
   - **Auto-switch**: when the user takes over the preferred monitor (fullscreen video, media-player window, foreground user window), automation moves to the other monitor and returns automatically once it is free. If both monitors are busy, commands yield with exit code 3. In auto-switch mode **user windows are never moved** — if the target is on the other monitor, the guard follows that monitor instead.
 - **Glass overlay (v1.5)** shows startup, activity, takeover and completion. Press Esc twice to pause while visible.
-- **MCP server**: stdio JSON-RPC, 10 `ui_*` tools; re-resolves config and monitor state before every `tools/call`.
+- **MCP server**: stdio JSON-RPC, 11 `ui_*` tools by default; re-resolves config and monitor state before every `tools/call`.
 - **Agent Skill**: root `SKILL.md` is the model-facing manual and command reference; `scripts/install.ps1` links it into hosts with a directory junction in one command.
 - **Small dependency footprint**: Python stdlib + `comtypes`; no network, no telemetry, no background service.
 
@@ -84,6 +84,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 ```
 
 ## Common commands
+
+### Restricted OpenCode 2 agent and human handoff (v1.6.0)
+
+Run `python scripts/setup_opencode.py` in the skill directory, reload OpenCode and select **ui-agent**. The installer merges plain JSON and stops on conflicting names. To remove it, delete only the added `agents.ui-agent` and `mcp.servers.uia` entries.
+
+- The dedicated agent allows only six tools for windows, tree, find, wait, act and handoff. The restricted service requires a secondary display and unique visible targets. It blocks focus and simulated input. Other agents retain their own tool permissions.
+- Recognized verification prompts pause operations. You can also run `python scripts/run.py handoff`. Handle the prompt yourself, check the result and run `python scripts/run.py resume`. No actions are replayed. Visible UIA labels can yield missed detections or false positives. Never bypass verification.
+- `wait` and `watch` subscribe to UIA structure and property changes, periodically recheck and fall back to polling. They use no screenshots or OCR.
+- `audit.jsonl` beside the config (normally in `~/.uiagent`) stores UTC time, entry point, command, action, known input channel and status. It rotates at about 512 KiB with one backup. Host logs and model context are separate.
 
 ### Secondary monitor background mode (v1.5.1)
 
@@ -195,7 +204,7 @@ Start a **new session** after installing (hosts generally scan skills at startup
 }
 ```
 
-Tools: `ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`.
+Tools: `ui_windows` `ui_tree` `ui_find` `ui_wait` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff` `ui_handoff`.
 Host-specific config locations, opencode's array-style `command`, TOML syntax and verification: [`references/mcp-setup.md`](references/mcp-setup.md).
 
 ## Configuration
@@ -329,7 +338,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.5.1) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 

@@ -7,7 +7,8 @@ import math
 import time
 
 from . import actions as A
-from . import control
+from . import control, safety
+from .events import Changes
 from . import screen as S
 from .uia import INTERACTIVE, UIA, match_window
 
@@ -46,7 +47,7 @@ def observe(win, args, mon, uia):
     return uia.walk(uia.element_from_hwnd(win["hwnd"]),
                     max_depth=args.get("depth", 12),
                     max_nodes=args.get("max_nodes", args.get("max", 1200)),
-                    raw=args.get("raw", False))
+                    raw=args.get("raw", False), visible_only=args.get("visible_only", False))
 
 
 def matches(nodes, args):
@@ -79,6 +80,11 @@ def summary(hits):
 
 def wait(args, mon, *, bound=None):
     """Pin the first window by HWND and PID. A missing window is not a missing child."""
+    with Changes() as events:
+        return _wait(args, mon, bound, events)
+
+
+def _wait(args, mon, bound, events):
     timeout = seconds(args.get("wait_timeout", 10))
     end = time.monotonic() + timeout
     gone = args.get("disappear", False)
@@ -95,6 +101,7 @@ def wait(args, mon, *, bound=None):
             if win:
                 bound = win
                 nodes = observe(win, args, mon, uia)
+                safety.check_challenge(nodes)
                 hits = matches(nodes, args)
                 if hits and not gone:
                     return f"found hwnd={win['hwnd']} {summary(hits)}"
@@ -112,7 +119,9 @@ def wait(args, mon, *, bound=None):
         left = end - time.monotonic()
         if left <= 0:
             raise TimeoutError(f"等待 {timeout:g}s 未观察到目标条件")
-        time.sleep(min(left, 0.2))
+        if bound and has_control:
+            events.bind(bound["hwnd"])
+        events.sleep(min(left, 0.75), fallback=0.2)
 
 
 def _background_gate(win, mon):
@@ -135,6 +144,10 @@ def act(args, win, nodes, mon):
     expect = args.get("expect")
     if action == "setvalue" and args.get("text") is None:
         raise OperationError("setvalue 需要 text")
+    if not nodes:
+        raise OperationError("[UIA_UNAVAILABLE] 未获取控件，停止操作。请用户检查目标的无障碍支持。")
+    if action != "info" and not args.get("dry_run"):
+        safety.check_challenge(nodes)
     hits = matches(nodes, args)
     if not hits:
         raise OperationError("未找到匹配控件，请重新读取 UIA 树")
@@ -146,6 +159,8 @@ def act(args, win, nodes, mon):
     node = hits[0]
     if args.get("dry_run"):
         return f"preview hwnd={win['hwnd']} action={action} matches={len(hits)} {summary(hits)} states={node.states}"
+    if "password" in node.states and action != "info":
+        raise control.Paused(safety.handoff())
     if "disabled" in node.states and action != "info":
         raise OperationError("控件已禁用")
     if expect is not None:
@@ -165,11 +180,15 @@ def act(args, win, nodes, mon):
     if guarded:
         previous = _background_gate(win, mon)
     try:
+        control.check()
         result = _dispatch(action, node, args)
+        safety.dispatched(result)
         message = f"{action} -> {node.role} '{node.name}' : {result}"
         if expect is not None:
             try:
                 return message + " verified " + wait(check, mon, bound=win)
+            except control.Paused:
+                raise
             except Exception as exc:
                 raise OperationError(f"{message}。动作已发出，结果未确认，请勿自动重试。{exc}") from exc
         time.sleep(delay)
@@ -209,11 +228,18 @@ def inspect_target(args, mon):
 def keyboard_target(args, mon, ensure):
     if A.guard_state()["uia_only"]:
         raise S.GuardBlocked("uia-only 禁止键盘输入")
-    if not any(args.get(k) is not None for k in ("window", "pid", "hwnd")):
-        return None
+    explicit = any(args.get(k) is not None for k in ("window", "pid", "hwnd"))
     win = resolve(args, unique=True)
     if not win:
         raise OperationError("未找到目标窗口")
+    nodes = observe(win, {}, mon, UIA())
+    if not nodes:
+        raise OperationError("[UIA_UNAVAILABLE] 无法检查输入目标，已停止")
+    safety.check_challenge(nodes)
+    if any("password" in n.states and "offscreen" not in n.states for n in nodes):
+        raise control.Paused(safety.handoff())
+    if not explicit:
+        return win["hwnd"]
     from . import overlay
     overlay.target(win)
     if mon is not None:

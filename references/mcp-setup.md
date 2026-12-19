@@ -10,10 +10,11 @@ python -X utf8 "<SKILL_DIR>/scripts/run.py" mcp
 ```
 
 它是 stdio MCP：**只吃 stdin、只写 stdout**，任何日志都会污染协议。
-协议版本 `2024-11-05`，暴露 10 个工具：
+协议版本 `2024-11-05`，暴露 11 个工具：
 
 | 工具 | 参数 | 作用 |
 |---|---|---|
+| `ui_handoff` | 无 | 暂停并交给用户处理验证或授权 |
 | `ui_windows` | `all?` | 列顶层窗口 |
 | `ui_tree` | `window/pid/hwnd?`, `depth?`, `max_nodes?`, `rect?`, `compact?`, `json?`, `raw?` | 读控件树 |
 | `ui_find` | `text?`, `auto_id?`, `role?`, `exact?`, `window?` | 搜控件 |
@@ -151,7 +152,7 @@ printf '%s\n%s\n' \
 ```
 
 应该看到两行 JSON：第一行含 `"serverInfo":{"name":"uiagent","version":"1.3.0"}`，
-第二行 `"tools"` 数组里有 10 个 `ui_*`。
+第二行 `"tools"` 数组里有 11 个 `ui_*`。
 
 **方法二：在宿主里看工具列表**。挂上之后 `ui_windows` 这类工具名应该出现在工具面板里。
 没出现就依次查：JSON 语法 → 路径是否存在 → `python` 是否在宿主 PATH 里 → 是否点了「信任」/ 重启了宿主。
@@ -188,3 +189,15 @@ MCP 服务器（`run.py mcp`）在**每次 `tools/call` 前**都会重新读配�
 - 物理键鼠仍走让路 / 还原；
 - 自动切换判定「两块屏都忙」时本次调用返回 `ERROR: 自动切换：...`，稍后重试即可；
 - `auto_switch` / `occupy_idle_ms` / `screen` 改动后，**下一次工具调用即生效**；只有升级代码本身才需要重启 MCP 进程。
+
+
+### OpenCode 2 专用代理与人工接管（v1.6.0）
+
+在技能根目录运行 `python scripts/setup_opencode.py`，重载 OpenCode 后选择 **ui-agent**。仅支持普通 JSON。安装器保留已有配置，若 `uia` 或 `ui-agent` 同名配置不同则停止。移除时只删除新增的 `agents.ui-agent` 和 `mcp.servers.uia`。
+
+- 专用代理默认拒绝其他工具，只允许列窗口、读树、查找、等待、执行控件动作和人工接管。受限服务固定副屏、禁用模拟键鼠和抢焦点，要求唯一可见目标。普通代理的其他工具仍由各自权限控制。
+- 遇可识别的验证提示时暂停。也可主动运行 `python scripts/run.py handoff`。本人处理后运行 `python scripts/run.py resume`，不会自动重放。检测依赖可见的 UIA 标签，有漏报和误报的可能。请勿用来绕过站点验证。
+- `wait` 和 `watch` 订阅目标控件树的结构和属性变化，并定期复查。事件不可用时使用轮询。没有截图或 OCR 路径。
+- 日志保存在配置同目录的 `audit.jsonl`，默认位于 `~/.uiagent`。只记录 UTC 时间、入口、命令、动作、已知执行方式和状态，约 512 KiB 时轮换，保留一份旧文件。宿主自身的日志和模型上下文另计。
+
+设置环境变量 `UIAGENT_SAFE=1` 启动 MCP 可启用相同的服务端限制。只开放 `ui_windows`、`ui_tree`、`ui_find`、`ui_wait`、`ui_act`、`ui_handoff`。请另行限制宿主的其他工具，服务端无法阻止宿主另开终端。

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -30,10 +31,11 @@ _scr.set_dpi_awareness()                                        # noqa: E402
 from uiagent import actions as A                                  # noqa: E402
 from uiagent import overlay as O                                   # noqa: E402
 from uiagent.render import diff as diff_snap, to_json, to_text     # noqa: E402
-from uiagent import control
+from uiagent import control, safety
 from uiagent import operations as ops
 from uiagent.uia import UIA, match_window, top_windows  # noqa: E402
 
+SAFE = os.environ.get("UIAGENT_SAFE") == "1"
 _CFG = {}
 _MON = None
 _RES = None
@@ -43,6 +45,8 @@ def _refresh_guard(observe_only=False) -> None:
     """每次工具调用前重新读配置并解析自动化屏（支持自动切换：用户占用偏好屏就去另一块）。"""
     global _CFG, _MON, _RES
     _CFG = _scr.load_config()
+    if SAFE:
+        _scr.pin_background(_CFG)
     spec = _CFG.get("screen")
     if _CFG.get("background"):
         pinned = _scr.background_monitor()
@@ -96,7 +100,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.5.1"}
+SERVER = {"name": "uiagent", "version": "1.6.0"}
 
 UIA_ = None
 
@@ -145,8 +149,20 @@ def _ensure_win(win: dict) -> dict:
     return win
 
 
+def _check_tree(nodes):
+    if not nodes or (len(nodes) == 1 and nodes[0].role in ("Window", "Pane", "Document")):
+        safety.check_challenge(nodes)
+        raise ops.OperationError("[UIA_UNAVAILABLE] 无可用控件，请用户手动操作，禁止截图降级")
+
+
 def _target(args: dict):
     """解析窗口参数，返回 (win, nodes)。"""
+    if SAFE:
+        win, nodes = ops.inspect_target(args, _MON)
+        _check_tree(nodes)
+        safety.check_challenge(nodes)
+        O.target(win)
+        return win, nodes
     if args.get("window") or args.get("pid") or args.get("hwnd"):
         win = match_window(args.get("window"), args.get("pid"), args.get("hwnd"))
     else:
@@ -185,7 +201,10 @@ def _header(win: dict, nodes: list) -> str:
 # 工具实现
 # --------------------------------------------------------------------------- #
 def t_windows(a):
-    ws = top_windows(visible_only=not a.get("all", False))
+    ws = top_windows(visible_only=SAFE or not a.get("all", False))
+    if SAFE:
+        ws = [w for w in ws if not w.get("minimized") and
+              _scr.hwnd_on_monitor(w["hwnd"], _MON, min_ratio=0.98)]
     return "\n".join(
         f"0x{w['hwnd']:08X} pid={w['pid']:<6} {w['class'][:22]:<22} {w['title'][:70]}"
         for w in ws
@@ -216,6 +235,8 @@ def t_act(a):
         win, nodes = ops.inspect_target(a, _MON)
     else:
         win, nodes = _target(a)
+    if SAFE:
+        _check_tree(nodes)
     if a.get("unique") and not a.get("dry_run"):
         O.target(win)
     return ops.act(a, win, nodes, _MON)
@@ -271,6 +292,11 @@ CONTROL_FIELDS = {"name": {"type": "string"}, "role": {"type": "string"},
                   "raw": {"type": "boolean"}}
 
 TOOLS = [
+    {
+        "name": "ui_handoff",
+        "description": "立即暂停 UI-Agent，交给用户处理人机验证、登录确认或敏感授权。仅用户可恢复。",
+        "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
     {
         "name": "ui_wait",
         "description": "只读等待窗口或控件出现或消失。wait_timeout 以秒计，默认 10。",
@@ -359,7 +385,25 @@ TOOLS = [
             "required": ["before", "after"]},
     },
 ]
+def advertised_tools():
+    if not SAFE:
+        return TOOLS
+    from copy import deepcopy
+    tools = [deepcopy(t) for t in TOOLS if t["name"] in safety.SAFE_TOOLS]
+    for tool in tools:
+        props = tool["inputSchema"]["properties"]
+        if tool["name"] == "ui_act":
+            tool["description"] = "副屏只允许唯一、可见的 UIA 控件。禁止聚焦和键鼠降级。"
+            props["action"]["enum"].remove("focus")
+            props.pop("unique")
+        elif tool["name"] == "ui_windows":
+            tool["description"] = "列出副屏可见窗口。后续操作必须明确指定目标窗口。"
+            props.pop("all")
+    return tools
+
+
 HANDLERS = {
+    "ui_handoff": lambda _: safety.handoff(),
     "ui_windows": t_windows, "ui_tree": t_tree, "ui_find": t_find,
     "ui_wait": t_wait, "ui_act": t_act, "ui_type": t_type, "ui_keys": t_keys,
     "ui_launch": t_launch, "ui_snapshot": t_snapshot, "ui_diff": t_diff,
@@ -397,18 +441,43 @@ def handle(req: dict) -> None:
         ok(mid, {})
         return
     if method == "tools/list":
-        ok(mid, {"tools": TOOLS})
+        ok(mid, {"tools": advertised_tools()})
         return
     if method == "tools/call":
         name = params.get("name")
         args = params.get("arguments") or {}
+        safety.begin()
+        if not isinstance(name, str) or not isinstance(args, dict):
+            err(mid, -32602, "invalid tool name or arguments")
+            return
+        if SAFE and name not in safety.SAFE_TOOLS:
+            safety.record("mcp", name, "blocked")
+            err(mid, -32601, "[UIA_ONLY] 工具未开放，停止操作")
+            return
         fn = HANDLERS.get(name)
         if not fn:
             err(mid, -32601, f"未知工具 {name}")
             return
+        if name == "ui_handoff":
+            try:
+                message = fn(args)
+                safety.record("mcp", name, "handoff")
+                ok(mid, {"content": [{"type": "text", "text": message}], "isError": False})
+            except OSError:
+                safety.record("mcp", name, "error")
+                err(mid, -32603, "无法写入暂停标记，请立即停止")
+            return
         O.begin(name)
         completed = False
+        status = "error"
         try:
+            if SAFE and name != "ui_windows":
+                if not any(args.get(k) for k in ("hwnd", "window", "pid")):
+                    raise _scr.GuardBlocked("请明确指定副屏窗口")
+                if name == "ui_act":
+                    if args.get("action") == "focus":
+                        raise _scr.GuardBlocked("禁止聚焦")
+                    args = dict(args, unique=True, visible=True)
             preview = name == "ui_wait" or (name == "ui_act" and args.get("dry_run"))
             mutable = name in ("ui_act", "ui_keys", "ui_type", "ui_launch") and not preview
             with control.exclusive(mutable):
@@ -416,12 +485,18 @@ def handle(req: dict) -> None:
                     control.check()
                 _refresh_guard(preview)
                 text = fn(args)
+                if name in ("ui_keys", "ui_type"):
+                    safety.dispatched(text)
+                status = "preview" if name == "ui_act" and preview else "ok"
                 completed = True
             ok(mid, {"content": [{"type": "text", "text": str(text)}], "isError": False})
         except Exception as e:  # 出错也回文本，模型能自己看明白
+            if isinstance(e, _scr.GuardBlocked):
+                status = "handoff" if "[HANDOFF_REQUIRED]" in str(e) else "blocked"
             ok(mid, {"content": [{"type": "text", "text": f"ERROR: {type(e).__name__}: {e}"}],
                      "isError": True})
         finally:
+            safety.record("mcp", name, status, args.get("action"))
             O.finish(completed)
         return
     err(mid, -32601, f"未实现的方法 {method}")

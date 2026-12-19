@@ -346,6 +346,17 @@ run.py screen --move-window "记事本"  # 立即把匹配标题的窗口搬到�
 run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / overlay / runtime
 ```
 
+### OpenCode 2 专用代理与人工接管（v1.6.0）
+
+在技能根目录运行 `python scripts/setup_opencode.py`，重载 OpenCode 后选择 **ui-agent**。仅支持普通 JSON。安装器保留已有配置，若 `uia` 或 `ui-agent` 同名配置不同则停止。移除时只删除新增的 `agents.ui-agent` 和 `mcp.servers.uia`。
+
+- 专用代理默认拒绝其他工具，只允许列窗口、读树、查找、等待、执行控件动作和人工接管。受限服务固定副屏、禁用模拟键鼠和抢焦点，要求唯一可见目标。普通代理的其他工具仍由各自权限控制。
+- 遇可识别的验证提示时暂停。也可主动运行 `python scripts/run.py handoff`。本人处理后运行 `python scripts/run.py resume`，不会自动重放。检测依赖可见的 UIA 标签，有漏报和误报的可能。请勿用来绕过站点验证。
+- `wait` 和 `watch` 订阅目标控件树的结构和属性变化，并定期复查。事件不可用时使用轮询。没有截图或 OCR 路径。
+- 日志保存在配置同目录的 `audit.jsonl`，默认位于 `~/.uiagent`。只记录 UTC 时间、入口、命令、动作、已知执行方式和状态，约 512 KiB 时轮换，保留一份旧文件。宿主自身的日志和模型上下文另计。
+
+`watch` 绑定原窗口与进程，不跟随前台、不移动窗口。`--interval` 是定期复查间隔，收到事件时可提前刷新。
+
 ### 副屏后台模式（v1.5.1）
 
 用 `python scripts/run.py screen --background on` 开启。仅允许在已经打开且位于副屏的窗口上使用 UIA。键入、快捷键、抢焦点、启动、还原和搬窗都会被拒绝。文本输入应使用 `act --action setvalue`。若控件不支持 ValuePattern，停止并说明限制，不要转用系统键鼠或强制前台脚本。
@@ -395,7 +406,7 @@ run.py screen --json                 # JSON：monitors / config / effective_scre
 
 | 场景 | 行为 |
 |---|---|
-| `tree/find/act/watch -w/-pid/--hwnd` 窗口不在当前生效屏 | 自动切换模式：**不搬窗口**，本次跟随目标窗口所在屏（stderr 提示）；固定屏模式：自动搬到偏好屏（`--no-move` 则退出码 3） |
+| `tree/find/act -w/-pid/--hwnd` 窗口不在当前生效屏 | 自动切换模式：**不搬窗口**，本次跟随目标窗口所在屏（stderr 提示）；固定屏模式：自动搬到偏好屏（`--no-move` 则退出码 3） |
 | 不传窗口参数、前台窗口在用户正在用的屏 | 直接拒绝（退出码 3），不会把你正在用的窗口当目标 |
 | `act --action click/setvalue/toggle` 能走 UIA pattern | 不动鼠标不切前台，另一块屏完全不受影响 |
 | 必须坐标点击 / `type` / `key` | 等用户空闲（`yield_ms`）→ 切前台 → 操作 → 还原光标和原前台窗口（最长等 `yield_wait_ms`，超时退出码 3）|
@@ -478,6 +489,6 @@ python scripts\run.py wait -w "^UIAgent Demo$" --name "(waiting)" --disappear --
 预演和等待只读取 UIA。`--unique` 要求唯一窗口和唯一控件，树被截断时拒绝执行。`--expect` 等待同一窗口中新出现的可见控件全名。超时表示结果未确认，请先读取状态再决定是否重试。旧命令保留原有匹配顺序。
 
 - `wait` 可用 `--window`、`--pid`、`--hwnd` 等待窗口，或加 `--name`、`--auto-id`、`--role` 等待控件。`--visible` 排除离屏控件，`--disappear` 等待不再匹配。控件消失需要完整非空树，窗口关闭不能证明控件状态。
-- `wait --timeout` 和 `act --expect-timeout` 以秒为单位，默认 10。轮询间隔最多 200 ms，单次 UIA 调用可能超过等待预算。`act --timeout` 仍为 COM 毫秒数。
+- `wait --timeout` 和 `act --expect-timeout` 以秒为单位，默认 10。控件等待订阅 UIA 事件，每 750 ms 内复查一次，订阅不可用时每 200 ms 复查，单次 UIA 调用可能超过等待预算。`act --timeout` 仍为 COM 毫秒数。
 - `--unique` 和 `--dry-run` 在原位读取窗口，不自动跨屏移动或还原。`--exact` 同时约束名称与自动化 ID。预演不保证控件支持请求的动作。
 - 新增 `ui_wait` 使用 `wait_timeout`。`ui_act` 对应 `dry_run`, `unique`, `exact`, `expect`, `expect_timeout`。若预期提示在操作前已可见，工具会拒绝执行。
