@@ -13,6 +13,9 @@ runtime.json
 snapshots/
 *.tmp
 
+# Build output (release zip generated locally / by CI)
+dist/
+
 # OS / editor
 .DS_Store
 Thumbs.db
