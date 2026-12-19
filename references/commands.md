@@ -346,6 +346,15 @@ run.py screen --move-window "记事本"  # 立即把匹配标题的窗口搬到�
 run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / overlay / runtime
 ```
 
+### 副屏后台模式（v1.5.1）
+
+用 `python scripts/run.py screen --background on` 开启。仅允许在已经打开且位于副屏的窗口上使用 UIA。键入、快捷键、抢焦点、启动、还原和搬窗都会被拒绝。文本输入应使用 `act --action setvalue`。若控件不支持 ValuePattern，停止并说明限制，不要转用系统键鼠或强制前台脚本。
+
+- 最近 2 秒有键鼠输入时，只读查询仍可用，修改操作会让路。副屏缺失时禁止回退主屏。不要用 `--screen off`、更换配置文件或自动重试来绕过保护。
+- Windows 同一登录桌面共享前台焦点。应用自身仍可能弹窗或切换焦点。检测到操作前后前台窗口变化会触发暂停，请先检查结果。需要独立输入设备状态时使用独立虚拟机或会话。
+- `screen --background off` 解除后台约束，保留副屏、严格 UIA 等设置。不要擅自替用户关闭保护。
+- `screen --preview-overlay` 只显示约 5 秒蓝色玻璃预览，单屏可用。宿主显示名优先使用 `UIAGENT_HOST`，OpenCode 可在启动进程环境中设置 `UIAGENT_HOST=OpenCode`。共享目录本身不代表调用者。
+
 ### 玻璃悬浮窗和接管（v1.5）
 
 开启屏幕隔离后，运行 `python scripts/run.py windows` 即可查看启动、任务和结束状态。头像直接绘制在玻璃表面。窗口不抢焦点，按显示器 DPI、系统主题和透明效果设置调整。系统不提供模糊时使用渐变底色。可用环境变量 `UIAGENT_HOST` 指定显示名，否则根据运行环境或技能路径推断。仅显示应用进程名，不使用窗口标题或输入内容作为标签。

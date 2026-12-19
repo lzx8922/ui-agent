@@ -1,5 +1,6 @@
 {
   "screen": "auto",
+  "background": false,
   "auto_switch": true,
   "occupy_idle_ms": 5000,
   "auto_move": true,

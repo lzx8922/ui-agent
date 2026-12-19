@@ -29,6 +29,7 @@ class Operations(unittest.TestCase):
     def setUp(self):
         self.invoke = self.enter(patch.object(A, "invoke", return_value="invoked"))
         self.enter(patch.object(ops, "UIA"))
+        self.enter(patch.object(S, "load_config", return_value=dict(S.DEFAULT_CONFIG)))
 
     def enter(self, mock):
         result = mock.start()

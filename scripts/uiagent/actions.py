@@ -53,6 +53,7 @@ _guard = {
     "on": False,
     "mon": None,
     "uia_only": False,
+    "background": False,
     "yield_ms": 350,
     "yield_wait_ms": 1200,
     "restore_focus": True,
@@ -60,15 +61,19 @@ _guard = {
 }
 
 
-def configure_guard(mon=None, *, uia_only: bool = False, yield_ms: int = 350,
+def configure_guard(mon=None, *, background=False, uia_only: bool = False, yield_ms: int = 350,
                     yield_wait_ms: int = 1200, restore_focus: bool = True,
                     restore_cursor: bool = True) -> None:
     """CLI 启动时调用。mon=None 即关闭围栏（原版行为）。"""
     _guard.update(
-        on=mon is not None, mon=mon, uia_only=bool(uia_only),
+        on=mon is not None, mon=mon, uia_only=bool(uia_only or background), background=background,
         yield_ms=int(yield_ms or 0), yield_wait_ms=int(yield_wait_ms or 0),
         restore_focus=bool(restore_focus), restore_cursor=bool(restore_cursor),
     )
+
+
+def background():
+    return _guard["background"]
 
 
 def guard_state() -> dict:
@@ -130,6 +135,8 @@ def _wait_user_idle() -> int:
 
 def _force_foreground(hwnd: int, settle: float = 0.06) -> bool:
     """AttachThreadInput 绕过前台锁定（与 force_foreground.py 同法），返回是否到位。"""
+    if background():
+        raise S.GuardBlocked("副屏后台模式禁止启动、激活或还原窗口")
     control.check()
     h = int(hwnd)
     if user32.IsIconic(h):
@@ -275,8 +282,9 @@ def invoke(el) -> str:
             return "invoked"
     except control.Paused:
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        if background():
+            raise InputIncomplete("后台动作未确认，已停止，不尝试其他模式") from exc
     try:
         p = _pattern(el, UIA.UIA_TogglePatternId)
         if p is not None:
@@ -285,8 +293,9 @@ def invoke(el) -> str:
             return "toggled"
     except control.Paused:
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        if background():
+            raise InputIncomplete("后台动作未确认，已停止，不尝试其他模式") from exc
     try:
         p = _pattern(el, UIA.UIA_SelectionItemPatternId)
         if p is not None:
@@ -295,8 +304,9 @@ def invoke(el) -> str:
             return "selected"
     except control.Paused:
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        if background():
+            raise InputIncomplete("选择结果未确认，禁止鼠标重试") from exc
     click_mouse(el)
     return "mouse_clicked"
 
@@ -314,8 +324,11 @@ def set_value(el, text: str) -> str:
             return "value_set"
     except control.Paused:
         raise
-    except Exception:
-        pass
+    except Exception as exc:
+        if background():
+            raise InputIncomplete("后台写入结果未确认，未切换焦点或重复发送") from exc
+    if _guard["uia_only"]:
+        raise S.GuardBlocked("控件无法用 ValuePattern 写入，未切换焦点或模拟输入")
     # 退化路线：聚焦 -> 全选 -> 键盘输入（Unicode SendInput）
     hwnd = _top_hwnd_of(el)
     if _guard["on"]:
@@ -395,6 +408,8 @@ def _top_hwnd_of(el) -> int:
 
 
 def activate_hwnd(hwnd: int) -> bool:
+    if background():
+        raise S.GuardBlocked("副屏后台模式禁止启动、激活或还原窗口")
     control.check()
     if not hwnd:
         return False
@@ -614,6 +629,8 @@ def type_text(text: str, target_hwnd: int | None = None) -> str:
 # --------------------------------------------------------------------------- #
 def launch(target: str, wait: float = 0.8) -> int:
     """启动程序或打开路径，返回新进程 pid（拿不到就 0）。"""
+    if background():
+        raise S.GuardBlocked("副屏后台模式禁止启动、激活或还原窗口")
     control.check()
     import shlex
     try:

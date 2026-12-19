@@ -37,6 +37,8 @@ def resolve(args, *, unique=False):
 
 
 def observe(win, args, mon, uia):
+    if A.background():
+        S.check_background_window(win, mon)
     if mon is not None and not S.hwnd_on_monitor(win["hwnd"], mon):
         raise S.GuardBlocked("目标不在自动化屏，只读操作不会移动窗口")
     if win.get("minimized"):
@@ -113,6 +115,20 @@ def wait(args, mon, *, bound=None):
         time.sleep(min(left, 0.2))
 
 
+def _background_gate(win, mon):
+    """Revalidate the HWND, owner and monitor immediately before dispatch."""
+    current = match_window(hwnd=win["hwnd"])
+    if not current or not win.get("pid") or current["pid"] != win["pid"]:
+        raise S.GuardBlocked("原窗口已失效，未执行")
+    S.check_background_window(current, mon)
+    fg = int(A.user32.GetForegroundWindow() or 0)
+    if not fg or fg == win["hwnd"]:
+        raise S.GuardBlocked("无法确认独立前台窗口，已让路")
+    if S.user_idle_ms(require_known=True) < 2000:
+        raise S.GuardBlocked("检测到用户正在操作，副屏只读，未执行控件动作")
+    return fg
+
+
 def act(args, win, nodes, mon):
     action = args.get("action", "click")
     delay = seconds(args.get("delay", 0.25))
@@ -143,6 +159,28 @@ def act(args, win, nodes, mon):
             raise OperationError("控件树不完整，无法确定预期控件是否已经存在，未执行")
         if matches(nodes, check):
             raise OperationError("预期控件已可见，无法证明状态变化，未执行")
+    guarded = A.background() and action != "info"
+    if guarded and action == "focus":
+        raise S.GuardBlocked("后台模式禁止聚焦")
+    if guarded:
+        previous = _background_gate(win, mon)
+    try:
+        result = _dispatch(action, node, args)
+        message = f"{action} -> {node.role} '{node.name}' : {result}"
+        if expect is not None:
+            try:
+                return message + " verified " + wait(check, mon, bound=win)
+            except Exception as exc:
+                raise OperationError(f"{message}。动作已发出，结果未确认，请勿自动重试。{exc}") from exc
+        time.sleep(delay)
+        return message
+    finally:
+        if guarded and int(A.user32.GetForegroundWindow() or 0) != previous:
+            control.pause()
+            raise OperationError("操作期间前台窗口发生变化，已暂停。请检查结果，不要重复提交。")
+
+
+def _dispatch(action, node, args):
     el = node.el
     if action == "click":
         result = A.invoke(el)
@@ -158,14 +196,7 @@ def act(args, win, nodes, mon):
         result = {"actions": A.actions_of(el), "rect": node.rect, "states": node.states}
     else:
         raise OperationError(f"未知动作 {action}")
-    message = f"{action} -> {node.role} '{node.name}' : {result}"
-    if expect is not None:
-        try:
-            return message + " verified " + wait(check, mon, bound=win)
-        except Exception as exc:
-            raise OperationError(f"{message}。动作已发出，结果未确认，请勿自动重试。{exc}") from exc
-    time.sleep(delay)
-    return message
+    return result
 
 
 def inspect_target(args, mon):

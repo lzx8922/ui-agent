@@ -80,6 +80,10 @@ def _configure_guard(opts: dict) -> None:
     """每次 CLI 调用都重新解析一次自动化屏：自动切换模式下按「此刻用户在哪块屏」实时决定。"""
     cfg = S.load_config()
     spec = opts.get("screen", cfg.get("screen"))
+    if cfg.get("background"):
+        if spec != "secondary":
+            raise S.GuardBlocked("后台模式下不允许命令行覆盖副屏")
+        pinned = S.background_monitor()
     try:
         yield_ms = int(opts.get("yield_ms", cfg.get("yield_ms", 350)))
         yield_wait = int(opts.get("yield_wait_ms", cfg.get("yield_wait_ms", 1200)))
@@ -95,6 +99,8 @@ def _configure_guard(opts: dict) -> None:
         mon = None
     else:
         res = S.resolve_effective_screen(spec, auto_switch=auto_switch, occupy_idle_ms=occupy_ms)
+        if cfg.get("background") and res.effective != pinned:
+            raise S.GuardBlocked("副屏发生变化，本次操作已停止")
         if res.blocked:
             raise S.GuardBlocked(
                 f"自动切换：{res.reason}。本次未执行，请稍后重试"
@@ -103,7 +109,7 @@ def _configure_guard(opts: dict) -> None:
     auto_move = bool(cfg.get("auto_move", True)) and not opts.get("no_move", False)
     restore_focus = bool(cfg.get("restore_focus", True)) and opts.get("restore_focus", True)
     restore_cursor = bool(cfg.get("restore_cursor", True)) and opts.get("restore_cursor", True)
-    A.configure_guard(mon, uia_only=uia_only, yield_ms=yield_ms, yield_wait_ms=yield_wait,
+    A.configure_guard(mon, background=cfg.get("background", False), uia_only=uia_only, yield_ms=yield_ms, yield_wait_ms=yield_wait,
                       restore_focus=restore_focus, restore_cursor=restore_cursor)
     _OPTS.update(mon=mon, auto_move=auto_move, uia_only=uia_only, res=res, cfg=cfg,
                  auto_switch=auto_switch, yield_ms=yield_ms, yield_wait_ms=yield_wait,
@@ -150,6 +156,8 @@ def _ensure_window_on_screen(win: dict) -> dict:
     只有自动化自己的窗口（owned）/ 固定屏模式（auto_switch 关闭）才按老规矩搬过去。
     """
     mon = _OPTS.get("mon")
+    if A.background():
+        return S.check_background_window(win, mon)
     if mon is None or not win:
         return win
     hwnd = win["hwnd"]
@@ -431,6 +439,13 @@ def cmd_screen(ns) -> None:
     """列出显示器 / 查看与修改屏幕隔离与自动切换配置 / 立即把窗口挪到自动化屏。"""
     ms = S.get_monitors()
     cfg = S.load_config()
+    if ns.preview_overlay:
+        if any((ns.set_spec, ns.off, ns.move_window, ns.background_choice, ns.overlay_stop)):
+            raise S.GuardBlocked("预览不能与更改屏幕设置同时执行")
+        O.begin("preview")
+        O.publish(S.resolve_screen("auto", ms), ttl=5)
+        print("悬浮窗预览 5 秒")
+        return
     changed = False
     if getattr(ns, "overlay_stop", False):
         O.stop()
@@ -470,9 +485,19 @@ def cmd_screen(ns) -> None:
     if getattr(ns, "set_occupy_ms", None) is not None:
         cfg["occupy_idle_ms"] = max(0, int(ns.set_occupy_ms))
         changed = True
+    if ns.background_choice:
+        cfg["background"] = ns.background_choice == "on"
+        changed = True
+    if cfg.get("background"):
+        if (ns.move_window or ns.off or ns.set_spec not in (None, "secondary")
+                or ns.auto_move_choice == "on" or ns.auto_switch_choice == "on"
+                or ns.strict_choice == "off"):
+            raise S.GuardBlocked("后台模式下禁止搬窗、换屏或启用键鼠")
+        S.pin_background(cfg)
     if changed:
         p = S.save_config(cfg)
-        print(f"已保存配置: {p}")
+        if not ns.json:
+            print(f"已保存配置: {p}")
 
     spec = cfg.get("screen")
     off = S.is_off(spec)
@@ -480,6 +505,10 @@ def cmd_screen(ns) -> None:
     occupy_ms = int(cfg.get("occupy_idle_ms", 5000) or 0)
     res = None if off else S.resolve_effective_screen(spec, ms, auto_switch=auto_sw,
                                                       occupy_idle_ms=occupy_ms)
+    if cfg.get("background") and res and res.effective and res.effective.primary:
+        res.effective = None
+        res.blocked = True
+        res.reason = "未连接副屏，已阻止回退主屏"
     eff = res.effective if res else None
 
     if ns.json:
@@ -525,8 +554,10 @@ def cmd_screen(ns) -> None:
               f"（区域 {pref.rect[0]},{pref.rect[1]} ~ {pref.rect[2]},{pref.rect[3]}，DPI {pref.dpi}）")
         print(f"  自动切换: {'on' if auto_sw else 'off'}（偏好屏被用户占用时自动改用另一块屏；"
               f"用户回到自己那边后自动切回；真实输入阈值 occupy_idle_ms={occupy_ms}）")
+        if cfg.get("background"):
+            print("  副屏后台模式已开启。禁用模拟键鼠、抢焦点与移窗。")
         if res.blocked:
-            print("  当前生效: 无 —— 两块屏都在被用户使用，CLI 命令会以退出码 3 让路（稍后重试即可）")
+            print(f"  当前生效: 无，{res.reason}")
         elif res.switched and eff is not None:
             print(f"  当前生效: [{eff.index}] {eff.device} {eff.width}x{eff.height}  ← 已自动切换（避开偏好屏）")
         elif eff is not None:
@@ -682,6 +713,9 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_watch)
 
     sp = sub.add_parser("screen", help="查看显示器 / 设置自动化专用屏（屏幕隔离）")
+    sp.add_argument("--preview-overlay", action="store_true", help="仅预览悬浮窗 5 秒，不操作任何控件")
+    sp.add_argument("--background", dest="background_choice", choices=["on", "off"],
+                    help="副屏后台模式，禁止抢焦点、移窗与模拟输入")
     sp.add_argument("--set", dest="set_spec", metavar="SPEC",
                     help="默认自动化屏：auto（非主屏）/ primary / secondary / 1 / 2 / off")
     sp.add_argument("--off", action="store_true", help="关闭屏幕隔离")
@@ -761,7 +795,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)
         return 3
     finally:
-        O.finish(completed)
+        if not getattr(ns, "preview_overlay", False):
+            O.finish(completed)
     if getattr(ns, "verbose", False):
         print(f"\n耗时 {(time.perf_counter() - t0) * 1000:.0f}ms", file=sys.stderr)
     return 0

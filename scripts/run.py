@@ -47,7 +47,7 @@ def main() -> int:
     argv = sys.argv[1:]
 
     if argv and argv[0] in ("mcp", "--mcp", "serve"):
-        sys.argv = ["mcp_server.py"] + argv[1:]
+        sys.argv = [os.path.join(HERE, "mcp_server.py")] + argv[1:]
         runpy.run_path(os.path.join(HERE, "mcp_server.py"), run_name="__main__")
         return 0
 

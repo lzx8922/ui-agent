@@ -2,7 +2,7 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.5.0"
+  version: "1.5.1"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
@@ -77,6 +77,15 @@ python "$UI/scripts/run.py" tree -w "记事本" -d 4 --compact
 **不传 `-w/--pid/--hwnd` 就操作当前前台窗口**，适合"用户刚点开的那个窗口"。
 
 ---
+
+### 副屏后台模式（v1.5.1）
+
+用 `python scripts/run.py screen --background on` 开启。仅允许在已经打开且位于副屏的窗口上使用 UIA。键入、快捷键、抢焦点、启动、还原和搬窗都会被拒绝。文本输入应使用 `act --action setvalue`。若控件不支持 ValuePattern，停止并说明限制，不要转用系统键鼠或强制前台脚本。
+
+- 最近 2 秒有键鼠输入时，只读查询仍可用，修改操作会让路。副屏缺失时禁止回退主屏。不要用 `--screen off`、更换配置文件或自动重试来绕过保护。
+- Windows 同一登录桌面共享前台焦点。应用自身仍可能弹窗或切换焦点。检测到操作前后前台窗口变化会触发暂停，请先检查结果。需要独立输入设备状态时使用独立虚拟机或会话。
+- `screen --background off` 解除后台约束，保留副屏、严格 UIA 等设置。不要擅自替用户关闭保护。
+- `screen --preview-overlay` 只显示约 5 秒蓝色玻璃预览，单屏可用。宿主显示名优先使用 `UIAGENT_HOST`，OpenCode 可在启动进程环境中设置 `UIAGENT_HOST=OpenCode`。共享目录本身不代表调用者。
 
 ### 执行前与执行后（v1.4）
 

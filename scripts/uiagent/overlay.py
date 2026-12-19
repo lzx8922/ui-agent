@@ -219,19 +219,69 @@ def begin(action):
     _action, _app, _stamp = action.removeprefix("ui_"), "", None
 
 
+_HOSTS = {
+    "opencode": "OpenCode", "opencode-desktop": "OpenCode", "opencode-cli": "OpenCode",
+    "codex": "Codex", "workbuddy": "WorkBuddy", "trae": "TRAE", "trae cn": "TRAE",
+    "cursor": "Cursor", "claude": "Claude", "codebuddy": "CodeBuddy",
+    "antigravity": "Antigravity", "copilot": "Copilot",
+}
+
+
+def _caller_host():
+    """Follow executable basenames only. No command lines, titles or token data."""
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wt.DWORD), ("usage", wt.DWORD), ("pid", wt.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wt.DWORD), ("threads", wt.DWORD),
+                    ("parent", wt.DWORD), ("priority", wt.LONG), ("flags", wt.DWORD),
+                    ("name", wt.WCHAR * 260)]
+    api = ctypes.WinDLL("kernel32")
+    api.CreateToolhelp32Snapshot.restype = wt.HANDLE
+    snap = api.CreateToolhelp32Snapshot(2, 0)
+    if not snap or snap == ctypes.c_void_p(-1).value:
+        return None
+    handle = wt.HANDLE(snap)
+    try:
+        parents = {}
+        item = Entry()
+        item.size = ctypes.sizeof(item)
+        ok = api.Process32FirstW(handle, ctypes.byref(item))
+        while ok:
+            parents[item.pid] = (item.parent, item.name)
+            ok = api.Process32NextW(handle, ctypes.byref(item))
+        pid = os.getppid()
+        for _ in range(10):
+            if not pid or pid not in parents:
+                break
+            pid, name = parents[pid]
+            host = _HOSTS.get(Path(name).stem.casefold())
+            if host:
+                return host
+    finally:
+        api.CloseHandle(handle)
+    return None
+
+
 def _host():
     name = os.environ.get("UIAGENT_HOST", "").strip()
     if name:
         return name[:24]
+    if any(os.environ.get(k) for k in ("OPENCODE", "OPENCODE_CLIENT", "OPENCODE_SESSION_ID")):
+        return "OpenCode"
+    # Use the caller's entry path, never the resolved shared WorkBuddy source.
+    parts = [x.lower().lstrip(".") for x in Path(sys.argv[0]).parts]
+    if "opencode" in parts:
+        return "OpenCode"
+    try:
+        host = _caller_host()
+        if host:
+            return host
+    except (AttributeError, OSError):
+        pass
     if os.environ.get("CODEX_THREAD_ID"):
         return "Codex"
-    parts = {part.lower() for part in Path(__file__).absolute().parts}
-    for folder, label in ((".codex", "Codex"), (".trae-cn", "TRAE"), (".copilot", "Copilot"),
-                          (".codebuddy", "CodeBuddy"), (".claude", "Claude"), (".cursor", "Cursor"),
-                          (".gemini", "Antigravity"), ("opencode", "OpenCode"),
-                          (".workbuddy", "WorkBuddy")):
-        if folder in parts:
-            return label
+    for folder in parts:
+        if folder != "workbuddy" and folder in _HOSTS:
+            return _HOSTS[folder]
     return "UI-Agent"
 
 
@@ -386,7 +436,7 @@ def _draw(hdc: int) -> None:
     try:
         glass.surface(hdc, WIN_W, WIN_H, _scale, _mode, _dark)
     except Exception:
-        brush = gdi32.CreateSolidBrush(C_BG if _dark else _rgb(226, 240, 252))
+        brush = gdi32.CreateSolidBrush(_rgb(35, 90, 218))
         user32.FillRect(hdc, ctypes.byref(wt.RECT(0, 0, WIN_W, WIN_H)), brush)
         gdi32.DeleteObject(brush)
     gdi32.SetBkMode(hdc, TRANSPARENT_BK)
@@ -395,8 +445,7 @@ def _draw(hdc: int) -> None:
         font = _font(round(size*_scale), bold)
         old = gdi32.SelectObject(hdc, font)
         try:
-            colors = ((C_TITLE, _rgb(219, 237, 251)) if _dark else
-                      (_rgb(7, 30, 60), _rgb(24, 55, 85)))
+            colors = (_rgb(255, 255, 255), _rgb(244, 253, 255))
             gdi32.SetTextColor(hdc, colors[0 if bold else 1])
             bounds = wt.RECT(*(round(v*_scale) for v in box))
             flags = DT_VCENTER | DT_SINGLELINE | 0x8000 | 0x800  # ellipsis, no accelerators
@@ -412,8 +461,8 @@ def _draw(hdc: int) -> None:
         label("已暂停", (52, 0, 108, 52), 15, True)
         label("用户接管", (113, 0, 189, 52), 13, False)
     else:
-        label(_title, (66, 12, 312, 37), 16, True)
-        label(_sub, (66, 37, 312, 61), 13, False)
+        label(_title, (68, 15, 312, 41), 16, True)
+        label(_sub, (68, 37, 312, 61), 13, False)
 
 
 def _paint(hwnd: int) -> None:
@@ -453,12 +502,17 @@ def describe(st, age, stopped):
         return "start", "UI-Agent", ""
     phase = st.get("phase", "active")
     action = st.get("action", "")
-    text = {"windows": "读取窗口列表", "tree": "读取控件树", "find": "查找控件",
+    text = {"preview": "悬浮窗预览", "windows": "读取窗口列表", "tree": "正在读取控件", "find": "查找控件",
             "act": "操作控件", "type": "输入文字", "key": "发送按键", "keys": "发送按键",
             "watch": "监听界面变化", "launch": "启动程序", "activate": "切换窗口",
             "snapshot": "读取界面快照", "diff": "比较快照"}.get(action, "桌面操作")
     host = st.get("host") or "UI-Agent"
-    sub = "  ·  ".join(x for x in (host, st.get("app"), st.get("label")) if x)
+    app = st.get("app") or ""
+    if app.casefold() in ("excel", "winword", "powerpnt"):
+        app = {"excel": "Excel", "winword": "Word", "powerpnt": "PowerPoint"}[app.casefold()]
+    sub = host + ("   /   " + app if app else "")
+    if st.get("label"):
+        sub += "  ·  " + (f"屏幕 {st['monitor_index']}" if app and st.get("monitor_index") else st["label"])
     if phase == "done":
         return "done", text + " · 调用完成", sub
     if phase == "failed":
@@ -520,7 +574,7 @@ def _tick() -> None:
         user32.InvalidateRect(_hwnd, None, False)
         _layout = layout
     fade = max(0, min(1, age/0.18, (ttl-idle)/0.24))
-    alpha = round(219*fade) if _transparent else 255
+    alpha = round(232*fade) if _transparent else 255
     if alpha != _last_alpha:
         user32.SetLayeredWindowAttributes(_hwnd, 0, alpha, LWA_ALPHA)
         _last_alpha = alpha

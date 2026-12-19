@@ -87,6 +87,7 @@ jobs:
           python scripts/tests/test_input.py
           python scripts/tests/test_operations.py
           python scripts/tests/test_glass_control.py
+          python scripts/tests/test_background.py
           python scripts/run.py --version
           python scripts/run.py windows
 

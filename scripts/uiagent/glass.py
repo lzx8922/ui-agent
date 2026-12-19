@@ -85,6 +85,27 @@ def _avatar(graphics, brush, x, y, size):
         gd.GdipDeletePath(path)
 
 
+def _rim(g, width, height, scale, mode):
+    """Two concentric hairlines following the actual window region."""
+    radius = {"start": 31, "paused": 26}.get(mode, 23)*scale
+    for inset, color in ((0.85, 0x8de9faff), (1.9, 0x37b8eaff)):
+        pen, path = ptr(), ptr()
+        checked(gd.GdipCreatePath(0, ref(path)))
+        try:
+            checked(gd.GdipCreatePen1(w.DWORD(color), c.c_float(max(1, scale*.85)), 2, ref(pen)))
+            v = inset*scale
+            d = 2*(radius-v)
+            for x, y, angle in ((v, v, 180), (width-d-v, v, 270),
+                                (width-d-v, height-d-v, 0), (v, height-d-v, 90)):
+                checked(gd.GdipAddPathArc(path, *map(c.c_float, (x, y, d, d, angle, 90))))
+            gd.GdipClosePathFigure(path)
+            checked(gd.GdipDrawPath(g, pen, path))
+        finally:
+            if pen.value:
+                gd.GdipDeletePen(pen)
+            gd.GdipDeletePath(path)
+
+
 def surface(hdc, width, height, scale, mode, dark):
     if not _token.value:
         checked(gd.GdiplusStartup(ref(_token), ref(Startup(1)), None))
@@ -92,18 +113,28 @@ def surface(hdc, width, height, scale, mode, dark):
     checked(gd.GdipCreateFromHDC(w.HDC(hdc), ref(g)))
     try:
         checked(gd.GdipSetSmoothingMode(g, 4))
-        top, bottom, accent = ((0xff334f67, 0xff101e36, 0xff8affef) if dark else
-                               (0xfff6fcff, 0xffc3dfef, 0xff075d73))
-        # Span the far corner so a repeated gradient never cuts through the badge.
-        extent = (width * 0.45 + height) / (1 + 0.45**2) + 2
-        a, b = w.POINT(0, 0), w.POINT(round(extent * 0.45), round(extent))
-        checked(gd.GdipCreateLineBrushI(ref(a), ref(b), w.DWORD(top), w.DWORD(bottom), 3, ref(gradient)))
+        accent = 0xff86ffef
+        # Cobalt, cyan and indigo stay consistent across Windows themes.
+        colors = (w.DWORD*5)(0xff1753c9, 0xff00b6ff, 0xff207aff, 0xff1a54ea, 0xff1037cd)
+        stops = (c.c_float*5)(0, .35, .56, .79, 1)
+        a, b = w.POINT(0, 0), w.POINT(width, round(height*.65))
+        checked(gd.GdipCreateLineBrushI(ref(a), ref(b), w.DWORD(colors[0]), w.DWORD(colors[4]), 3, ref(gradient)))
+        checked(gd.GdipSetLinePresetBlend(gradient, colors, stops, 5))
         checked(gd.GdipFillRectangleI(g, gradient, 0, 0, width, height))
-        checked(gd.GdipCreateSolidFill(w.DWORD(0xaaffffff), ref(ink)))
-        checked(gd.GdipFillRectangleI(g, ink, 0, 0, width, max(1, round(scale))))
-        checked(gd.GdipSetSolidFillColor(ink, w.DWORD(accent)))
+        # Soft cyan reflection above the name and deeper blue along the base.
+        sheen = ptr()
+        try:
+            b = w.POINT(0, height)
+            checked(gd.GdipCreateLineBrushI(ref(a), ref(b), w.DWORD(0x16d6faff),
+                                             w.DWORD(0x321029bb), 3, ref(sheen)))
+            checked(gd.GdipFillRectangleI(g, sheen, 0, 0, width, height))
+        finally:
+            if sheen.value:
+                gd.GdipDeleteBrush(sheen)
+        _rim(g, width, height, scale, mode)
+        checked(gd.GdipCreateSolidFill(w.DWORD(accent), ref(ink)))
         size = {"start": 66, "paused": 36}.get(mode, 46) * scale
-        x = (width-size)/2 if mode == "start" else 10*scale
+        x = (width-size)/2 if mode == "start" else 12*scale
         y = 14*scale if mode == "start" else (height-size)/2
         _avatar(g, ink, x, y, size)
         if mode == "start":
@@ -113,8 +144,12 @@ def surface(hdc, width, height, scale, mode, dark):
             bars = (13, 13) if mode == "paused" else (9, 18, 27, 18, 9)
             for i, h in enumerate(bars):
                 left = width - round((19 + i*6)*scale)
-                gd.GdipFillRectangleI(g, ink, left, (height-round(h*scale))//2,
-                                      max(2, round(3*scale)), round(h*scale))
+                thickness = max(2, round(3*scale))
+                y = (height-round(h*scale))//2
+                length = round(h*scale)-thickness
+                gd.GdipFillRectangleI(g, ink, left, y+thickness//2, thickness, length)
+                for end in (y, y+length):
+                    gd.GdipFillEllipseI(g, ink, left, end, thickness, thickness)
     finally:
         if ink.value:
             gd.GdipDeleteBrush(ink)

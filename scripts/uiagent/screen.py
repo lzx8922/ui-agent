@@ -236,6 +236,7 @@ def is_off(spec) -> bool:
 # 配置持久化： ~/.uiagent/config.json
 # --------------------------------------------------------------------------- #
 DEFAULT_CONFIG = {
+    "background": False,       # 强制副屏后台 UIA，拒绝所有全局输入和前台切换
     "screen": None,            # None=不启用隔离；"auto"=非主屏；"1"/"2"/"primary"/"secondary"
     "auto_switch": True,       # 自动切换：用户占用了偏好屏（全屏/媒体/前台/近期输入）就临时换到另一块屏
     "occupy_idle_ms": 5000,    # 真实用户输入在这个毫秒内认为「正在使用某块屏」
@@ -260,18 +261,50 @@ def load_config() -> dict:
     p = config_path()
     try:
         d = json.loads(p.read_text(encoding="utf-8"))
-        if isinstance(d, dict):
-            cfg.update({k: d[k] for k in DEFAULT_CONFIG if k in d})
-    except Exception:
+        if not isinstance(d, dict):
+            raise ValueError("expected an object")
+        cfg.update({k: d[k] for k in DEFAULT_CONFIG if k in d})
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError) as exc:
+        raise GuardBlocked("配置不可读，已停止以避免意外启用键鼠输入") from exc
+    if cfg["background"]:
+        pin_background(cfg)
     return cfg
+
+
+def pin_background(cfg):
+    cfg.update(background=True, screen="secondary", auto_switch=False,
+               auto_move=False, uia_only=True, restore_focus=False, restore_cursor=False)
+
+
+def background_monitor(monitors=None):
+    ms = get_monitors() if monitors is None else monitors
+    mon = next((m for m in ms if not m.primary), None)
+    if mon is None or not any(m.primary for m in ms):
+        raise GuardBlocked("后台模式需要独立副屏，禁止回退到主屏")
+    return mon
+
+
+def check_background_window(win, mon):
+    live = background_monitor()
+    hwnd = win.get("hwnd")
+    if not mon or mon.primary or live.device != mon.device or live.rect != mon.rect:
+        raise GuardBlocked("显示器布局已变化，重新检查副屏")
+    if not hwnd or win.get("minimized") or user32.IsIconic(hwnd) or not user32.IsWindowVisible(hwnd):
+        raise GuardBlocked("后台模式不还原或激活窗口，请先在副屏打开目标")
+    if not hwnd_on_monitor(hwnd, live, min_ratio=0.98):
+        raise GuardBlocked("目标不在副屏，禁止移动窗口或跟随到主屏")
+    return win
 
 
 def save_config(cfg: dict) -> Path:
     p = config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     clean = {k: cfg.get(k, DEFAULT_CONFIG[k]) for k in DEFAULT_CONFIG}
-    p.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp = p.with_name(f"{p.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, p)
     return p
 
 
@@ -381,11 +414,13 @@ class _LASTINPUTINFO(ctypes.Structure):
     _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
 
 
-def user_idle_ms() -> int:
+def user_idle_ms(*, require_known=False) -> int:
     """距上一次会话输入（键盘/鼠标，含注入）过去的毫秒数。"""
     li = _LASTINPUTINFO()
     li.cbSize = ctypes.sizeof(li)
     if not user32.GetLastInputInfo(ctypes.byref(li)):
+        if require_known:
+            raise GuardBlocked("无法判断用户输入状态，已暂停本次操作")
         return 10 ** 6
     now = kernel32.GetTickCount() & 0xFFFFFFFF
     return int((now - (li.dwTime & 0xFFFFFFFF)) & 0xFFFFFFFF)

@@ -26,6 +26,10 @@ from ctypes import wintypes
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+from uiagent import screen
+if screen.load_config().get("background"):
+    raise SystemExit("副屏后台模式禁止强制切换焦点")
+
 user32 = ctypes.windll.user32
 kernel32 = ctypes.windll.kernel32
 

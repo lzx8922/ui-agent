@@ -44,6 +44,8 @@ def _refresh_guard(observe_only=False) -> None:
     global _CFG, _MON, _RES
     _CFG = _scr.load_config()
     spec = _CFG.get("screen")
+    if _CFG.get("background"):
+        pinned = _scr.background_monitor()
     if _scr.is_off(spec):
         _MON, _RES = None, None
         A.configure_guard(None, uia_only=bool(_CFG.get("uia_only")))
@@ -53,6 +55,8 @@ def _refresh_guard(observe_only=False) -> None:
     auto_sw = bool(_CFG.get("auto_switch", True))
     occupy_ms = int(_CFG.get("occupy_idle_ms", 5000) or 0)
     res = _scr.resolve_effective_screen(spec, auto_switch=auto_sw, occupy_idle_ms=occupy_ms)
+    if _CFG.get("background") and res.effective != pinned:
+        raise _scr.GuardBlocked("副屏发生变化，本次操作已停止")
     if res.blocked:
         _MON, _RES = None, res
         A.configure_guard(None, uia_only=bool(_CFG.get("uia_only")))
@@ -66,7 +70,7 @@ def _refresh_guard(observe_only=False) -> None:
 
 def _apply_guard(mon, observe_only=False) -> None:
     A.configure_guard(
-        mon, uia_only=bool(_CFG.get("uia_only", False)),
+        mon, background=bool(_CFG.get("background")), uia_only=bool(_CFG.get("uia_only", False)),
         yield_ms=int(_CFG.get("yield_ms", 350)),
         yield_wait_ms=int(_CFG.get("yield_wait_ms", 1200)),
         restore_focus=bool(_CFG.get("restore_focus", True)),
@@ -92,7 +96,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.5.0"}
+SERVER = {"name": "uiagent", "version": "1.5.1"}
 
 UIA_ = None
 
@@ -110,6 +114,8 @@ def _ensure_win(win: dict) -> dict:
     自动切换模式下不搬移用户自己的窗口：目标窗口在另一块屏时改为跟随它所在的屏。
     """
     global _MON
+    if A.background():
+        return _scr.check_background_window(win, _MON)
     if _MON is None or not win:
         return win
     hwnd = win["hwnd"]
