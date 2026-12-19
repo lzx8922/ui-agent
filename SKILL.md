@@ -2,7 +2,7 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.4.0"
+  version: "1.5.0"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
@@ -145,9 +145,8 @@ python "$UI/scripts/run.py" tree -w "记事本" -d 4 --compact
    只看光标扫过（没点任何窗口、前台仍在另一屏）**不会**触发跳屏，避免来回抖。
    **不会搬用户窗口**：用户自己开的窗口（如另一块屏上的浏览器）永远不跨屏搬移——目标窗口在另一块屏时，
    本次调用改为「跟随目标窗口」，把围栏临时套到那块屏（stderr 打印 `跟随目标窗口 … → 本次自动化屏改为 [n]`）。
-6. **悬浮窗提示（v1.3，默认开）**：每次操作前在**本次生效屏**右上角显示半透明小窗
-   `ui-agent · 正在此屏操作 / 屏n · DISPLAYn · 原因`，换屏时跟随；点击穿透、不抢焦点、不进任务栏。
-   独立常驻 daemon（`overlay.py`），状态超过 `overlay_ttl`（默认 120 秒）没更新自动隐藏。
+6. **玻璃悬浮窗（v1.5）** 跟随自动化屏，显示操作、宿主与应用进程名。调用完成约 3 秒后隐藏，后台活动状态受 overlay_ttl 限制。仅有“调用完成”不代表业务结果已验证。
+   悬浮窗可见时，1 秒内按两次 Esc 可请求暂停。用户也可运行 `run.py pause`。见到暂停标记应立即停下，除非用户明确要求恢复，否则不得执行 `run.py resume` 或移除暂停标记。不要自动重放刚才的动作。
    `screen --overlay off` 永久关闭，`--no-overlay` 单次关闭，`screen --overlay-stop` 立即隐藏。
 
 ### 配置
@@ -365,10 +364,10 @@ ui-agent/                       ← 仓库根目录（放在各宿主的 skills/
 同一份文件可以同时给多个支持 Agent Skills 的宿主用。**用目录联接（junction）共享一份，改一次所有宿主立刻同步**：
 
 ```powershell
-# 从仓库根目录执行；默认链接到所有已安装的宿主（workbuddy/opencode/claude/codex/cursor/trae，没装宿主自动跳过）
+# 从仓库根目录执行；默认链接到所有已安装的宿主（workbuddy/opencode/claude/codex/cursor/trae/antigravity/antigravity-cli/codebuddy/copilot/agents，没装宿主自动跳过）
 powershell -NoProfile -ExecutionPolicy Bypass -File "<REPO_DIR>\scripts\install.ps1"
 
-# 只装指定宿主（可选 workbuddy / opencode / claude / codex / cursor / trae）
+# 只装指定宿主（可选 workbuddy / opencode / claude / codex / cursor / trae / antigravity / antigravity-cli / codebuddy / copilot / agents）
 powershell -NoProfile -ExecutionPolicy Bypass -File "<REPO_DIR>\scripts\install.ps1" -Targets claude,codex,opencode
 
 # 任意目录（例如某个项目的 .opencode/skills）

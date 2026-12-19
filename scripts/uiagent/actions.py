@@ -14,6 +14,7 @@ import subprocess
 import time
 
 from .uia import UIA
+from . import control
 from . import screen as S
 
 user32 = ctypes.windll.user32
@@ -105,12 +106,20 @@ def _wait_user_idle() -> int:
     if th <= 0:
         return 0
     max_wait = int(_guard["yield_wait_ms"] or 0)
+    from . import overlay
+    yielding = False
     t0 = time.monotonic()
     while True:
         # real_user_idle_ms 会排除 ui-agent 自己注入的输入（跨进程用 runtime.json 记录）
+        control.check()
         idle = S.real_user_idle_ms()
         if idle >= th:
+            if yielding:
+                overlay.yielding(False)
             return int((time.monotonic() - t0) * 1000)
+        if not yielding:
+            overlay.yielding(True)
+            yielding = True
         waited = (time.monotonic() - t0) * 1000.0
         if waited >= max_wait:
             raise S.GuardBlocked(
@@ -121,6 +130,7 @@ def _wait_user_idle() -> int:
 
 def _force_foreground(hwnd: int, settle: float = 0.06) -> bool:
     """AttachThreadInput 绕过前台锁定（与 force_foreground.py 同法），返回是否到位。"""
+    control.check()
     h = int(hwnd)
     if user32.IsIconic(h):
         user32.ShowWindow(h, 9)
@@ -154,7 +164,7 @@ def _force_foreground(hwnd: int, settle: float = 0.06) -> bool:
 
 
 def _restore_after_input(prev_fg: int | None) -> None:
-    if not _guard["on"] or not prev_fg:
+    if not _guard["on"] or not prev_fg or control.paused():
         return
     if _guard["restore_focus"]:
         try:
@@ -172,6 +182,7 @@ def _prepare_keyboard(target_hwnd: int | None = None) -> int | None:
 
     返回调用前的原前台窗口句柄（用于事后还原）；围栏未开启时返回 None。
     """
+    control.check()
     if _guard["uia_only"]:
         raise S.GuardBlocked(
             "uia-only 严格模式：目标控件不支持 ValuePattern/Invoke 等非侵入模式，"
@@ -252,28 +263,38 @@ def actions_of(el) -> list[str]:
 
 def invoke(el) -> str:
     """点一下：Invoke -> Toggle -> Select -> 坐标点击。"""
+    control.check()
     if _guard["on"]:
         _assert_hwnd_on_screen(_top_hwnd_of(el))
     import comtypes.gen.UIAutomationClient as UIA
     try:
         p = _pattern(el, UIA.UIA_InvokePatternId)
         if p is not None:
+            control.check()
             p.QueryInterface(UIA.IUIAutomationInvokePattern).Invoke()
             return "invoked"
+    except control.Paused:
+        raise
     except Exception:
         pass
     try:
         p = _pattern(el, UIA.UIA_TogglePatternId)
         if p is not None:
+            control.check()
             p.QueryInterface(UIA.IUIAutomationTogglePattern).Toggle()
             return "toggled"
+    except control.Paused:
+        raise
     except Exception:
         pass
     try:
         p = _pattern(el, UIA.UIA_SelectionItemPatternId)
         if p is not None:
+            control.check()
             p.QueryInterface(UIA.IUIAutomationSelectionItemPattern).Select()
             return "selected"
+    except control.Paused:
+        raise
     except Exception:
         pass
     click_mouse(el)
@@ -281,14 +302,18 @@ def invoke(el) -> str:
 
 
 def set_value(el, text: str) -> str:
+    control.check()
     if _guard["on"]:
         _assert_hwnd_on_screen(_top_hwnd_of(el))
     import comtypes.gen.UIAutomationClient as UIA
     try:
         p = _pattern(el, UIA.UIA_ValuePatternId)
         if p is not None:
+            control.check()
             p.QueryInterface(UIA.IUIAutomationValuePattern).SetValue(text)
             return "value_set"
+    except control.Paused:
+        raise
     except Exception:
         pass
     # 退化路线：聚焦 -> 全选 -> 键盘输入（Unicode SendInput）
@@ -309,6 +334,7 @@ def set_value(el, text: str) -> str:
 
 
 def toggle(el) -> str:
+    control.check()
     if _guard["on"]:
         _assert_hwnd_on_screen(_top_hwnd_of(el))
     import comtypes.gen.UIAutomationClient as UIA
@@ -320,6 +346,7 @@ def toggle(el) -> str:
 
 
 def expand(el, collapse: bool = False) -> str:
+    control.check()
     if _guard["on"]:
         _assert_hwnd_on_screen(_top_hwnd_of(el))
     import comtypes.gen.UIAutomationClient as UIA
@@ -335,6 +362,7 @@ def expand(el, collapse: bool = False) -> str:
 
 
 def focus(el) -> str:
+    control.check()
     if _guard["uia_only"]:
         raise S.GuardBlocked("uia-only 严格模式：禁止 focus（会改变键盘焦点，可能打断用户）")
     if _guard["on"]:
@@ -367,6 +395,7 @@ def _top_hwnd_of(el) -> int:
 
 
 def activate_hwnd(hwnd: int) -> bool:
+    control.check()
     if not hwnd:
         return False
     if _guard["on"]:
@@ -386,6 +415,7 @@ def click_mouse(el, settle: float = 0.02) -> bool:
     屏幕隔离开启时：目标必须在自动化屏 → 等用户空闲 → 记下光标/前台 →
     点击 → 还原光标和焦点；uia_only 时直接拒绝（不移动一像素）。
     """
+    control.check()
     hwnd = _top_hwnd_of(el)
     if _guard["uia_only"]:
         raise S.GuardBlocked(
@@ -411,14 +441,16 @@ def click_mouse(el, settle: float = 0.02) -> bool:
         else:
             activate_hwnd(hwnd)
         time.sleep(0.08)
+    control.check()
     user32.SetCursorPos(x, y)
     time.sleep(settle)
+    control.check()
     _note_self_input()
     user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
     time.sleep(0.01)
     user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
     _note_self_input()
-    if prev_cur is not None:
+    if prev_cur is not None and not control.paused():
         time.sleep(0.02)
         S.set_cursor_pos(*prev_cur)
     if _guard["on"]:
@@ -440,6 +472,7 @@ VK.update({f"F{i}": 0x6F + i for i in range(1, 13)})
 
 
 def _tap(vk: int, mods: list[int] | None = None, hold: float = 0.01):
+    control.check()
     mods = mods or []
     for m in mods:
         user32.keybd_event(m, 0, 0, 0)
@@ -541,6 +574,7 @@ def _send_unicode(text: str) -> None:
     user32.SendInput.argtypes = [wt.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
     user32.SendInput.restype = wt.UINT
     _note_self_input()
+    control.check()
     sent = user32.SendInput(len(arr), arr, ctypes.sizeof(_INPUT))
     _note_self_input()
     if sent != len(arr):
@@ -580,6 +614,7 @@ def type_text(text: str, target_hwnd: int | None = None) -> str:
 # --------------------------------------------------------------------------- #
 def launch(target: str, wait: float = 0.8) -> int:
     """启动程序或打开路径，返回新进程 pid（拿不到就 0）。"""
+    control.check()
     import shlex
     try:
         p = subprocess.Popen(shlex.split(target, posix=False), shell=False)

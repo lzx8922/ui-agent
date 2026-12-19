@@ -336,6 +336,8 @@ def move_window_to_monitor(hwnd: int, mon: Monitor) -> bool:
     r = get_window_rect(hwnd)
     if not r:
         return False
+    from .control import check
+    check()
     user32.ShowWindow(hwnd, 5)  # SW_SHOW，不抢焦点?（已可见时无效）
     was_zoomed = bool(user32.IsZoomed(hwnd))
     if was_zoomed:

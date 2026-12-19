@@ -346,11 +346,15 @@ run.py screen --move-window "记事本"  # 立即把匹配标题的窗口搬到�
 run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / overlay / runtime
 ```
 
-**悬浮窗（v1.3）**：屏幕隔离开启时，每次操作前在生效屏右上角显示半透明小窗
-`ui-agent · 正在此屏操作 / 屏n · DISPLAYn · 原因`，自动切换换屏时跟随。
-独立常驻 daemon（`scripts/uiagent/overlay.py`），CLI/MCP 只写 `~/.uiagent/overlay.json`；
-窗口点击穿透、不抢焦点、不进任务栏，状态超过 `overlay_ttl` 未更新自动隐藏，daemon 长时间空闲自行退出。
-全局 `--no-overlay` 可单次关闭。守护进程由首次 publish 自动拉起，无需手动启动。
+### 玻璃悬浮窗和接管（v1.5）
+
+开启屏幕隔离后，运行 `python scripts/run.py windows` 即可查看启动、任务和结束状态。头像直接绘制在玻璃表面。窗口不抢焦点，按显示器 DPI、系统主题和透明效果设置调整。系统不提供模糊时使用渐变底色。可用环境变量 `UIAGENT_HOST` 指定显示名，否则根据运行环境或技能路径推断。仅显示应用进程名，不使用窗口标题或输入内容作为标签。
+
+- 悬浮窗可见时，一秒内按两次 Esc 请求暂停。不会吞掉按键，前台应用仍会收到 Esc。检测基于按下状态采样，短促按键可能漏检。随时可在另一终端运行 `python scripts/run.py pause`。
+- `python scripts/run.py screen --json` 可检查 `paused`。核对当前界面后由用户执行 `python scripts/run.py resume`。暂停标记按配置目录共享，关闭窗口不会解除。不能撤销已派发的 UIA 动作或输入批次，恢复不会自动重放。
+- 同一 Windows 会话中的修改操作使用互斥锁。忙时 CLI 返回 3，MCP 返回错误。不要盲目重试。调用完成提示约 3 秒后淡出，仅表示工具已返回。用 `--expect` 验证业务结果。
+
+`--no-overlay` 单次关闭提示。`screen --overlay-stop` 使守护进程退出，不等同于暂停。
 
 输出要点：
 

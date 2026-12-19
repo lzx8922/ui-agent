@@ -30,6 +30,7 @@ _scr.set_dpi_awareness()                                        # noqa: E402
 from uiagent import actions as A                                  # noqa: E402
 from uiagent import overlay as O                                   # noqa: E402
 from uiagent.render import diff as diff_snap, to_json, to_text     # noqa: E402
+from uiagent import control
 from uiagent import operations as ops
 from uiagent.uia import UIA, match_window, top_windows  # noqa: E402
 
@@ -91,7 +92,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.4.0"}
+SERVER = {"name": "uiagent", "version": "1.5.0"}
 
 UIA_ = None
 
@@ -114,6 +115,7 @@ def _ensure_win(win: dict) -> dict:
     hwnd = win["hwnd"]
     if win.get("minimized"):
         import ctypes
+        control.check()
         ctypes.windll.user32.ShowWindow(hwnd, 9)
         time.sleep(0.2)
         win = match_window(None, None, hwnd) or win
@@ -151,7 +153,9 @@ def _target(args: dict):
         win = match_window(None, None, fg)
     if not win:
         raise RuntimeError("没找到窗口: " + str(args.get("window")))
+    control.check()
     win = _ensure_win(win)
+    O.target(win)
     if win.get("minimized"):
         A.activate_hwnd(win["hwnd"])
         time.sleep(0.25)
@@ -206,6 +210,8 @@ def t_act(a):
         win, nodes = ops.inspect_target(a, _MON)
     else:
         win, nodes = _target(a)
+    if a.get("unique") and not a.get("dry_run"):
+        O.target(win)
     return ops.act(a, win, nodes, _MON)
 
 
@@ -394,13 +400,23 @@ def handle(req: dict) -> None:
         if not fn:
             err(mid, -32601, f"未知工具 {name}")
             return
+        O.begin(name)
+        completed = False
         try:
-            _refresh_guard(name == "ui_wait" or (name == "ui_act" and args.get("dry_run")))
-            text = fn(args)
+            preview = name == "ui_wait" or (name == "ui_act" and args.get("dry_run"))
+            mutable = name in ("ui_act", "ui_keys", "ui_type", "ui_launch") and not preview
+            with control.exclusive(mutable):
+                if not preview and name not in ("ui_windows", "ui_diff"):
+                    control.check()
+                _refresh_guard(preview)
+                text = fn(args)
+                completed = True
             ok(mid, {"content": [{"type": "text", "text": str(text)}], "isError": False})
         except Exception as e:  # 出错也回文本，模型能自己看明白
             ok(mid, {"content": [{"type": "text", "text": f"ERROR: {type(e).__name__}: {e}"}],
                      "isError": True})
+        finally:
+            O.finish(completed)
         return
     err(mid, -32601, f"未实现的方法 {method}")
 

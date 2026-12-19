@@ -5,11 +5,11 @@
 设计（为什么这样）：
   - CLI 每次调用是短命进程，进程一退出窗口就没了；MCP 虽常驻但也可能被宿主重启。
     所以悬浮窗由**独立常驻的 daemon 进程**绘制，CLI/MCP 只写一份状态文件 ~/.uiagent/overlay.json。
-  - daemon 每 500ms 读状态：有更新就把窗口移到指定屏、刷新文字；状态超过 ttl 没更新就隐藏，
+  - daemon 按需读状态：有更新就把窗口移到指定屏、刷新文字；状态超过 ttl 没更新就隐藏，
     超过很久（30 分钟）没更新就自行退出（下次 publish 会重新拉起）。
   - 窗口 WS_EX_TOPMOST + LAYERED 半透明 + NOACTIVATE + TRANSPARENT（点击穿透）+ TOOLWINDOW
     （不进任务栏），不抢焦点、不吃鼠标、不出现在 Alt-Tab。
-  - 纯 ctypes + GDI，无新增依赖。所有外部调用都包 try/except，绝不因悬浮窗影响主功能。
+  - 纯 ctypes + GDI/GDI+，无新增依赖。所有外部调用都包 try/except，绝不因悬浮窗影响主功能。
 
 对外 API：
     publish(mon, enabled=True, reason="")   # CLI/MCP 每次配置围栏后调用
@@ -35,6 +35,8 @@ except ImportError:  # 作为独立脚本运行时（python overlay.py --daemon�
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     import uiagent.screen as S  # type: ignore
 
+from uiagent import glass, control
+
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
 kernel32 = ctypes.windll.kernel32
@@ -58,13 +60,8 @@ WM_PAINT = 0x000F
 WM_ERASEBKGND = 0x000E
 WM_TIMER = 0x0113
 WM_DESTROY = 0x0002
-DT_LEFT = 0x00000000
 DT_VCENTER = 0x00000004
 DT_SINGLELINE = 0x00000020
-DT_NOCLIP = 0x00000100
-IMAGE_BITMAP = 0
-LR_LOADFROMFILE = 0x00000010
-SRCCOPY = 0x00CC0020
 DEFAULT_CHARSET = 1
 CLEARTYPE_QUALITY = 5
 FW_NORMAL = 400
@@ -72,13 +69,10 @@ FW_BOLD = 700
 TRANSPARENT_BK = 1
 ERROR_ALREADY_EXISTS = 183
 
-WIN_W, WIN_H = 392, 62     # 左侧头像区 + 文字区
-AVATAR_SIZE = 40           # 头像边长（正方形，背景与窗口同色，直接 BitBlt）
-AVATAR_PAD = 12            # 头像距窗口左边缘
-TEXT_X = AVATAR_PAD + AVATAR_SIZE + 10  # 文字起始 x
+WIN_W, WIN_H = 366, 74
 DEFAULT_TTL = 120.0        # 状态多久没更新就隐藏（秒）
 DAEMON_IDLE_EXIT = 1800.0  # 多久没更新 daemon 自行退出（秒）
-TIMER_MS = 500
+TIMER_MS = 25
 CLASS_NAME = "UiAgentOverlayClass"
 MUTEX_NAME = "uiagent-overlay-singleton"
 
@@ -91,9 +85,7 @@ def _rgb(r: int, g: int, b: int) -> int:
 
 
 C_BG = _rgb(0x1E, 0x24, 0x30)      # 深蓝灰
-C_ACCENT = _rgb(0x00, 0xD0, 0xFF)  # 青色竖条
 C_TITLE = _rgb(0xF2, 0xF5, 0xFA)   # 近白
-C_SUB = _rgb(0xA8, 0xB2, 0xC1)     # 浅灰
 
 
 class WNDCLASSW(ctypes.Structure):
@@ -158,17 +150,6 @@ user32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
 user32.FillRect.restype = ctypes.c_int
 user32.DrawTextW.argtypes = [wt.HDC, wt.LPCWSTR, ctypes.c_int, ctypes.POINTER(wt.RECT), wt.UINT]
 user32.DrawTextW.restype = ctypes.c_int
-user32.LoadImageW.argtypes = [wt.HINSTANCE, wt.LPCWSTR, wt.UINT,
-                              ctypes.c_int, ctypes.c_int, wt.UINT]
-user32.LoadImageW.restype = wt.HBITMAP
-gdi32.BitBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
-                         wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]
-gdi32.BitBlt.restype = wt.BOOL
-gdi32.CreateCompatibleDC.argtypes = [wt.HDC]
-gdi32.CreateCompatibleDC.restype = wt.HDC
-gdi32.DeleteDC.argtypes = [wt.HDC]
-gdi32.DeleteDC.restype = wt.BOOL
-
 kernel32.GetModuleHandleW.argtypes = [wt.LPCWSTR]
 kernel32.GetModuleHandleW.restype = wt.HMODULE
 kernel32.GetLastError.restype = wt.DWORD
@@ -228,15 +209,94 @@ def daemon_alive() -> bool:
         return False
 
 
+_action = ""
+_app = ""
+_stamp = None
+
+
+def begin(action):
+    global _action, _app, _stamp
+    _action, _app, _stamp = action.removeprefix("ui_"), "", None
+
+
+def _host():
+    name = os.environ.get("UIAGENT_HOST", "").strip()
+    if name:
+        return name[:24]
+    if os.environ.get("CODEX_THREAD_ID"):
+        return "Codex"
+    parts = {part.lower() for part in Path(__file__).absolute().parts}
+    for folder, label in ((".codex", "Codex"), (".trae-cn", "TRAE"), (".copilot", "Copilot"),
+                          (".codebuddy", "CodeBuddy"), (".claude", "Claude"), (".cursor", "Cursor"),
+                          (".gemini", "Antigravity"), ("opencode", "OpenCode"),
+                          (".workbuddy", "WorkBuddy")):
+        if folder in parts:
+            return label
+    return "UI-Agent"
+
+
+def _progress(**fields):
+    if _stamp is None:
+        return
+    try:
+        current = state()
+        if current.get("token") == _stamp and current.get("enabled"):
+            current.update(fields)
+            _write_state(current)
+    except OSError:
+        pass
+
+
+def target(win):
+    """Only display the process basename, never window titles or typed data."""
+    global _app
+    if not _stamp or not win or not win.get("pid"):
+        return
+    try:
+        api = ctypes.WinDLL("kernel32")
+        api.OpenProcess.restype = wt.HANDLE
+        handle = api.OpenProcess(0x1000, False, int(win["pid"]))
+        if not handle:
+            return
+        try:
+            size = wt.DWORD(1024)
+            buf = ctypes.create_unicode_buffer(size.value)
+            if api.QueryFullProcessImageNameW(wt.HANDLE(handle), 0, buf, ctypes.byref(size)):
+                _app = Path(buf.value).stem[:28]
+                _progress(app=_app)
+        finally:
+            api.CloseHandle(wt.HANDLE(handle))
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def yielding(active):
+    _progress(phase="yield" if active else "active")
+
+
+def finish(ok):
+    global _stamp
+    _progress(phase="done" if ok else "failed", ts=time.time())
+    _stamp = None
+
+
 def publish(mon=None, *, enabled: bool = True, reason: str = "", ttl: float = DEFAULT_TTL) -> dict:
     """CLI/MCP 每次配置围栏后调用：把当前生效屏写进状态文件，必要时拉起 daemon。
 
     enabled=False（隔离关闭 / --no-overlay）时只隐藏悬浮窗，不拉起 daemon。
     """
     st = state()
+    global _stamp
     on = bool(enabled) and mon is not None
+    _stamp = f"{os.getpid()}-{time.time_ns()}" if on else None
     new = {
         "enabled": on,
+        "token": _stamp,
+        "host": _host(),
+        "app": _app,
+        "action": _action,
+        "phase": "active",
+        "scale": getattr(mon, "dpi", 96) / 96.0,
         "ts": time.time(),
         "ttl": float(ttl),
         "quit": False,
@@ -295,33 +355,10 @@ def _ensure_daemon() -> None:
 # --------------------------------------------------------------------------- #
 _hwnd = 0
 _shown = False
-_work = None
 _title = "ui-agent · 正在此屏操作"
 _sub = ""
 _mutex = None
 _wndproc_ref = None  # 防止回调对象被 GC
-
-
-_AVATAR_BMP = None  # 缓存 HBITMAP（daemon 进程内只加载一次）
-_AVATAR_TRIED = False
-
-
-def _avatar_bitmap():
-    """加载头像 BMP（找不到/损坏则返回 None，悬浮窗降级为纯文字）。"""
-    global _AVATAR_BMP, _AVATAR_TRIED
-    if _AVATAR_TRIED:
-        return _AVATAR_BMP
-    _AVATAR_TRIED = True
-    try:
-        p = Path(__file__).resolve().parent / "assets" / "avatar.bmp"
-        if not p.exists():
-            return None
-        h = user32.LoadImageW(0, str(p), IMAGE_BITMAP, 0, 0, LR_LOADFROMFILE)
-        if h:
-            _AVATAR_BMP = h
-        return _AVATAR_BMP
-    except Exception:
-        return None
 
 
 def _font(height: int, bold: bool):
@@ -332,50 +369,51 @@ def _font(height: int, bold: bool):
     )
 
 
+_mode = "active"
+_scale = 1.0
+_dark = True
+_esc = control.DoubleEscape()
+_layout = None
+_started = 0.0
+_next_refresh = 0.0
+_theme_at = 0.0
+_transparent = True
+_last_alpha = -1
+
+
 def _draw(hdc: int) -> None:
-    """把悬浮窗内容画到任意 HDC（WM_PAINT 与自测共用）。"""
+    """Paint to an arbitrary DC. Only the signature, never a boxed bitmap."""
+    try:
+        glass.surface(hdc, WIN_W, WIN_H, _scale, _mode, _dark)
+    except Exception:
+        brush = gdi32.CreateSolidBrush(C_BG if _dark else _rgb(226, 240, 252))
+        user32.FillRect(hdc, ctypes.byref(wt.RECT(0, 0, WIN_W, WIN_H)), brush)
+        gdi32.DeleteObject(brush)
     gdi32.SetBkMode(hdc, TRANSPARENT_BK)
-    full = wt.RECT(0, 0, WIN_W, WIN_H)
-    brush = gdi32.CreateSolidBrush(C_BG)
-    user32.FillRect(hdc, ctypes.byref(full), brush)
-    gdi32.DeleteObject(brush)
 
-    # 左侧头像（GitHub 头像去色后融入窗配色）；失败则降级为青色竖条
-    bmp = _avatar_bitmap()
-    if bmp:
+    def label(text, box, size, bold, center=False):
+        font = _font(round(size*_scale), bold)
+        old = gdi32.SelectObject(hdc, font)
         try:
-            memdc = gdi32.CreateCompatibleDC(hdc)
-            old = gdi32.SelectObject(memdc, bmp)
-            y = (WIN_H - AVATAR_SIZE) // 2
-            gdi32.BitBlt(hdc, AVATAR_PAD, y, AVATAR_SIZE, AVATAR_SIZE,
-                         memdc, 0, 0, SRCCOPY)
-            gdi32.SelectObject(memdc, old)
-            gdi32.DeleteDC(memdc)
-        except Exception:
-            bmp = None
-    if not bmp:
-        bar = wt.RECT(0, 0, 6, WIN_H)
-        brush2 = gdi32.CreateSolidBrush(C_ACCENT)
-        user32.FillRect(hdc, ctypes.byref(bar), brush2)
-        gdi32.DeleteObject(brush2)
+            colors = ((C_TITLE, _rgb(219, 237, 251)) if _dark else
+                      (_rgb(7, 30, 60), _rgb(24, 55, 85)))
+            gdi32.SetTextColor(hdc, colors[0 if bold else 1])
+            bounds = wt.RECT(*(round(v*_scale) for v in box))
+            flags = DT_VCENTER | DT_SINGLELINE | 0x8000 | 0x800  # ellipsis, no accelerators
+            user32.DrawTextW(hdc, text, -1, ctypes.byref(bounds), flags | int(center))
+        finally:
+            gdi32.SelectObject(hdc, old)
+            gdi32.DeleteObject(font)
 
-    f1 = _font(17, True)
-    old1 = gdi32.SelectObject(hdc, f1)
-    gdi32.SetTextColor(hdc, C_TITLE)
-    r1 = wt.RECT(TEXT_X, 6, WIN_W - 14, 30)
-    user32.DrawTextW(hdc, _title, -1, ctypes.byref(r1),
-                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP)
-    gdi32.SelectObject(hdc, old1)
-    gdi32.DeleteObject(f1)
-
-    f2 = _font(12, False)
-    old2 = gdi32.SelectObject(hdc, f2)
-    gdi32.SetTextColor(hdc, C_SUB)
-    r2 = wt.RECT(TEXT_X, 30, WIN_W - 14, 56)
-    user32.DrawTextW(hdc, _sub, -1, ctypes.byref(r2),
-                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP)
-    gdi32.SelectObject(hdc, old2)
-    gdi32.DeleteObject(f2)
+    if _mode == "start":
+        label("UI-Agent", (4, 79, 228, 111), 21, True, True)
+        label("正在连接 Windows UI 自动化", (3, 112, 229, 134), 12, False, True)
+    elif _mode == "paused":
+        label("已暂停", (52, 0, 108, 52), 15, True)
+        label("用户接管", (113, 0, 189, 52), 13, False)
+    else:
+        label(_title, (66, 12, 312, 37), 16, True)
+        label(_sub, (66, 37, 312, 61), 13, False)
 
 
 def _paint(hwnd: int) -> None:
@@ -392,6 +430,9 @@ def _paint(hwnd: int) -> None:
 def _wndproc(hwnd, msg, wparam, lparam):
     global _hwnd
     try:
+        if msg == WM_TIMER:
+            _tick()
+            return 0
         if msg == WM_PAINT:
             _paint(hwnd)
             return 0
@@ -405,44 +446,88 @@ def _wndproc(hwnd, msg, wparam, lparam):
         return 0
 
 
+def describe(st, age, stopped):
+    if stopped or st.get("phase") == "yield":
+        return "paused", "已暂停", "用户接管"
+    if age < 0.55:
+        return "start", "UI-Agent", ""
+    phase = st.get("phase", "active")
+    action = st.get("action", "")
+    text = {"windows": "读取窗口列表", "tree": "读取控件树", "find": "查找控件",
+            "act": "操作控件", "type": "输入文字", "key": "发送按键", "keys": "发送按键",
+            "watch": "监听界面变化", "launch": "启动程序", "activate": "切换窗口",
+            "snapshot": "读取界面快照", "diff": "比较快照"}.get(action, "桌面操作")
+    host = st.get("host") or "UI-Agent"
+    sub = "  ·  ".join(x for x in (host, st.get("app"), st.get("label")) if x)
+    if phase == "done":
+        return "done", text + " · 调用完成", sub
+    if phase == "failed":
+        return "failed", text + " · 请检查结果", sub
+    return "active", text, sub
+
+
 def _tick() -> None:
-    global _hwnd, _shown, _work, _title, _sub
+    global _shown, _title, _sub, _mode, _scale, _layout, _started, _esc
+    global _dark, _transparent, _theme_at, _next_refresh, _last_alpha, WIN_W, WIN_H
+    clock = time.monotonic()
+    if _shown and _esc.feed(bool(user32.GetAsyncKeyState(0x1b) & 0x8000), clock):
+        control.pause()
+        _next_refresh = 0
+    if clock < _next_refresh:
+        return
     st = state()
     if st.get("quit"):
         user32.PostQuitMessage(0)
         return
     now = time.time()
-    ts = float(st.get("ts") or 0)
-    idle = now - ts
+    idle = now - float(st.get("ts") or 0)
     ttl = float(st.get("ttl") or DEFAULT_TTL)
-    on = bool(st.get("enabled")) and 0 <= idle <= ttl
-    if not on:
+    stopped = control.paused()
+    if st.get("phase") in ("done", "failed") and not stopped:
+        ttl = min(ttl, 3.0)
+    if not st.get("enabled") or not (0 <= idle <= ttl) or not st.get("work"):
         if _shown:
             user32.ShowWindow(_hwnd, SW_HIDE)
             _shown = False
+            _esc = control.DoubleEscape()
         if idle > DAEMON_IDLE_EXIT:
             user32.PostQuitMessage(0)
+        _next_refresh = clock + 0.25
         return
-
-    label = str(st.get("label") or "")
-    device = str(st.get("device") or "")
-    reason = str(st.get("reason") or "")
-    sub = f"{label} · {device}".strip()
-    if reason and reason != "偏好屏空闲":
-        sub += f" · {reason[:34]}"
-    _title = "ui-agent · 正在此屏操作"
-    _sub = sub
-
-    work = st.get("work")
-    if work and list(work) != (_work or []):
-        _work = list(work)
-        x = int(_work[2]) - WIN_W - 20
-        y = int(_work[1]) + 20
-        user32.SetWindowPos(_hwnd, 0, x, y, WIN_W, WIN_H, SWP_NOZORDER | SWP_NOACTIVATE)
+    if not _shown:
+        _started = clock
+    age = clock - _started
+    _mode, _title, _sub = describe(st, age, stopped)
+    if clock >= _theme_at or not _shown:
+        _dark, _transparent = glass.theme()
+        _theme_at = clock + 2
+    work = st["work"]
+    _scale = max(1.0, min(4.0, float(st.get("scale") or 1)))
+    width, height, radius = {"start": (232, 164, 31), "paused": (214, 52, 26)}.get(
+        _mode, (366, 74, 23))
+    WIN_W, WIN_H = round(width*_scale), round(height*_scale)
+    layout = (work, _mode, _title, _sub, _scale, _dark, _transparent)
+    if layout != _layout or not _shown:
+        gap = round(16*_scale)
+        user32.SetWindowPos(_hwnd, 0, work[2]-WIN_W-gap, work[1]+gap,
+                            WIN_W, WIN_H, SWP_NOZORDER | SWP_NOACTIVATE)
+        d = round(2*radius*_scale)
+        rgn = gdi32.CreateRoundRectRgn(0, 0, WIN_W+1, WIN_H+1, d, d)
+        if rgn and not user32.SetWindowRgn(_hwnd, rgn, True):
+            gdi32.DeleteObject(rgn)
+        if not _layout or layout[-2:] != _layout[-2:]:
+            glass.backdrop(_hwnd, _dark, _transparent)
+        user32.InvalidateRect(_hwnd, None, False)
+        _layout = layout
+    fade = max(0, min(1, age/0.18, (ttl-idle)/0.24))
+    alpha = round(219*fade) if _transparent else 255
+    if alpha != _last_alpha:
+        user32.SetLayeredWindowAttributes(_hwnd, 0, alpha, LWA_ALPHA)
+        _last_alpha = alpha
     if not _shown:
         user32.ShowWindow(_hwnd, SW_SHOWNOACTIVATE)
         _shown = True
-    user32.InvalidateRect(_hwnd, None, True)
+    _next_refresh = clock + (0.025 if age < 0.22 or ttl-idle < 0.35 else 0.11)
 
 
 def daemon_main() -> int:
@@ -473,11 +558,6 @@ def daemon_main() -> int:
     if not hwnd:
         return 1
     _hwnd = int(hwnd)
-    user32.SetLayeredWindowAttributes(_hwnd, 0, 215, LWA_ALPHA)
-    rgn = gdi32.CreateRoundRectRgn(0, 0, WIN_W, WIN_H, 14, 14)
-    if rgn:
-        user32.SetWindowRgn(_hwnd, rgn, True)
-
     _tick()  # 立即按当前状态显示/隐藏
     user32.SetTimer(_hwnd, 1, TIMER_MS, None)
 

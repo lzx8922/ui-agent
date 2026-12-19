@@ -15,7 +15,7 @@
 
 [CmdletBinding()]
 param(
-    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor", "trae", "antigravity"),
+    [string[]]$Targets = @("workbuddy", "opencode", "claude", "codex", "cursor", "trae", "antigravity", "antigravity-cli", "codebuddy", "copilot", "agents"),
     [string[]]$Extra = @(),
     [switch]$Copy,
     [switch]$Remove,
@@ -36,7 +36,10 @@ $known = [ordered]@{
     trae      = @{ Root = (Join-Path $home_ ".trae-cn\skills");          Parent = (Join-Path $home_ ".trae-cn") }
     # Google Antigravity (App/IDE/CLI share this global dir; CLI also scans antigravity-cli/skills)
     antigravity = @{ Root = (Join-Path $home_ ".gemini\config\skills");  Parent = (Join-Path $home_ ".gemini") }
-    antigravity-cli = @{ Root = (Join-Path $home_ ".gemini\antigravity-cli\skills"); Parent = (Join-Path $home_ ".gemini\antigravity-cli") }
+    codebuddy = @{ Root = (Join-Path $home_ ".codebuddy\skills"); Parent = (Join-Path $home_ ".codebuddy") }
+    copilot = @{ Root = (Join-Path $home_ ".copilot\skills"); Parent = (Join-Path $home_ ".copilot") }
+    agents = @{ Root = (Join-Path $home_ ".agents\skills"); Parent = (Join-Path $home_ ".agents") }
+    "antigravity-cli" = @{ Root = (Join-Path $home_ ".gemini\antigravity-cli\skills"); Parent = (Join-Path $home_ ".gemini\antigravity-cli") }
 }
 
 $roots = New-Object System.Collections.Generic.List[string]
@@ -112,8 +115,12 @@ foreach ($root in $roots) {
         $isLink = $it.LinkType -in @("Junction", "SymbolicLink")
         if ($isLink) {
             $cur = if ($it.Target) { "$($it.Target)" } else { "" }
-            if (-not $Force -and $cur -eq $Skill) {
-                Write-Host "  already linked to this skill" -ForegroundColor Green
+            if (-not $Force) {
+                if ($cur -eq $Skill) {
+                    Write-Host "  already linked to this skill" -ForegroundColor Green
+                } else {
+                    Write-Host "  skipped: existing link to $cur (use -Force to replace)" -ForegroundColor Yellow
+                }
                 $skipped++; continue
             }
             [System.IO.Directory]::Delete($link, $false)

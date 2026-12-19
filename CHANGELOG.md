@@ -2,6 +2,20 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0] - 2026-12-19
+
+### Added
+- 原生 Win32 玻璃悬浮窗。无底头像随 DPI 缩放，浅色和深色主题下分别着色。支持启动、任务、接管和调用结束提示。系统模糊不可用时保留渐变底色。
+- 悬浮窗可见时一秒内双按 Esc 请求暂停，也可以用 `pause`。通过 `screen --json` 检查暂停状态。人工检查后用 `resume` 恢复，已派发动作无法撤回。
+- CLI 与 MCP 对修改操作共享 Windows 会话互斥锁。安装脚本支持 CodeBuddy、Copilot、通用 .agents 和 Antigravity CLI。
+- 新增 11 项绘制、计时器、暂停及跨进程回归测试。继续使用 UIA，不采集屏幕，不新增 Python 依赖。
+
+### Fixed
+- 修复守护进程没有处理 WM_TIMER 导致显示内容不刷新、到期未隐藏的问题。安装器默认保留指向其他目录的现有链接。
+
+### Upgrade
+- 升级后重启旧 MCP 服务。旧悬浮窗仍在运行时先退出旧守护进程。双按 Esc 不拦截前台按键，悬浮窗关闭时请用 `python scripts/run.py pause`。
+
 ## [1.4.0] - 2026-12-19
 
 ### Added

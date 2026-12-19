@@ -51,7 +51,7 @@ fill forms, click buttons, wait for dialogs, read results, batch operations. For
   - Target windows are kept on the automation monitor; user-opened windows are never dragged across monitors — if the target lives on the other monitor, the guard follows that monitor for the call.
   - Before any physical mouse/keyboard input, waits for the user to be idle, then restores cursor and foreground window; `--uia-only` forbids all physical injection.
   - **Auto-switch**: when the user takes over the preferred monitor (fullscreen video, media-player window, foreground user window), automation moves to the other monitor and returns automatically once it is free. If both monitors are busy, commands yield with exit code 3. In auto-switch mode **user windows are never moved** — if the target is on the other monitor, the guard follows that monitor instead.
-- **On-screen indicator (v1.3)**: a small translucent window `ui-agent · operating on this screen` on the top-right of the effective monitor, following auto-switch. Click-through, no focus stealing, auto-hides on TTL expiry. Disable with `screen --overlay off`. See [Configuration](#configuration).
+- **Glass overlay (v1.5)** shows startup, activity, takeover and completion. Press Esc twice to pause while visible.
 - **MCP server**: stdio JSON-RPC, 10 `ui_*` tools; re-resolves config and monitor state before every `tools/call`.
 - **Agent Skill**: root `SKILL.md` is the model-facing manual and command reference; `scripts/install.ps1` links it into hosts with a directory junction in one command.
 - **Small dependency footprint**: Python stdlib + `comtypes`; no network, no telemetry, no background service.
@@ -84,6 +84,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 ```
 
 ## Common commands
+
+### Glass overlay and takeover in v1.5
+
+With screen isolation on, run `python scripts/run.py windows` to preview startup, activity and completion. The signature is drawn directly on the surface. The click-through window follows monitor DPI, theme and transparency preferences. Windows may use a gradient fallback if blur is unavailable. Set `UIAGENT_HOST` to override the inferred host label. The app label uses the executable name, without the window title or typed text.
+
+- Press Esc twice within one second while the overlay is visible to request a pause. Esc still reaches the foreground app. Sampling can miss short taps. Run `python scripts/run.py pause` from another terminal at any time.
+- Check `paused` in `python scripts/run.py screen --json`. Inspect the current state before manually running `python scripts/run.py resume`. Processes sharing a configuration directory share the pause marker. Closing the overlay does not clear it. Already dispatched UIA actions and input batches cannot be recalled. Resume does not replay actions.
+- A session mutex serializes mutating commands. Contention returns CLI code 3 or an MCP error. Avoid blind retries. The completion badge fades after about three seconds and indicates a returned call. Use `--expect` to verify the application outcome.
+
 
 ```powershell
 # Standard loop: find window -> read tree -> locate -> act -> verify
@@ -138,7 +147,7 @@ Preview and wait only read UIA. `--unique` requires one window and one control a
 The directory containing `SKILL.md` is the skill root. Link this repo into each host's skills directory with the script (junction, **one source, all hosts in sync**):
 
 ```powershell
-# Link into every installed host by default: workbuddy / opencode / claude / codex / cursor / trae / antigravity (uninstalled ones are skipped)
+# Link into every installed host by default: workbuddy / opencode / claude / codex / cursor / trae / antigravity / antigravity-cli / codebuddy / copilot / agents (uninstalled ones are skipped)
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
 
 # Only selected hosts
@@ -160,6 +169,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets
 | Cursor | `%USERPROFILE%\.cursor\skills\ui-agent` |
 | TRAE CN | `%USERPROFILE%\.trae-cn\skills\ui-agent` |
 | Google Antigravity | `%USERPROFILE%\.gemini\config\skills\ui-agent` (App/IDE/CLI shared); CLI also reads `%USERPROFILE%\.gemini\antigravity-cli\skills\ui-agent` |
+| CodeBuddy | `%USERPROFILE%\.codebuddy\skills\ui-agent` |
+| GitHub Copilot | `%USERPROFILE%\.copilot\skills\ui-agent` |
+| agents | `%USERPROFILE%\.agents\skills\ui-agent` |
 
 Start a **new session** after installing (hosts generally scan skills at startup). You can also copy the whole repo into the corresponding directory and name it `ui-agent`.
 
@@ -195,7 +207,7 @@ See [`config.example.json`](config.example.json); with no file the defaults belo
 | `restore_focus` | `true` | Restore the previous foreground window after physical input |
 | `restore_cursor` | `true` | Restore cursor position after mouse clicks |
 | `uia_only` | `false` | Strict mode: no mouse/keyboard injection at all, UIA patterns only |
-| `overlay` | `true` | Show the "operating on this screen" indicator (v1.3) |
+| `overlay` | `true` | Show the glass indicator |
 | `overlay_ttl` | `120` | Seconds of no state update before the indicator auto-hides |
 
 Runtime state lives next to it in `runtime.json`: `owned_windows` / `owned_pids` (windows touched and processes launched by automation, TTL 12 h) and `last_self_input` (timestamp of our own injected input, to distinguish real user input). Safe to delete — it rebuilds automatically.
@@ -231,6 +243,7 @@ Once occupancy clears, the next call switches back to the preferred monitor. If 
 # Auto-switch / occupancy logic tests: synthetic data, no real dual-monitor needed, CI-safe
 python scripts\tests\test_autoswitch.py
 python scripts\tests\test_overlay.py
+python scripts\tests\test_glass_control.py
 python scripts\tests\test_input.py
 python scripts\tests\test_operations.py
 
@@ -308,7 +321,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.4.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.5.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 

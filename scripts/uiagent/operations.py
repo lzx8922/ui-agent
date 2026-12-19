@@ -7,6 +7,7 @@ import math
 import time
 
 from . import actions as A
+from . import control
 from . import screen as S
 from .uia import INTERACTIVE, UIA, match_window
 
@@ -79,15 +80,16 @@ def wait(args, mon, *, bound=None):
     timeout = seconds(args.get("wait_timeout", 10))
     end = time.monotonic() + timeout
     gone = args.get("disappear", False)
-    control = any(args.get(k) for k in ("name", "role", "auto_id"))
-    if not control and not any(args.get(k) for k in ("window", "hwnd", "pid")):
+    has_control = any(args.get(k) for k in ("name", "role", "auto_id"))
+    if not has_control and not any(args.get(k) for k in ("window", "hwnd", "pid")):
         raise OperationError("请指定窗口或控件")
-    uia = UIA() if control else None
+    uia = UIA() if has_control else None
     while True:
+        control.check()
         win = resolve({"hwnd": bound["hwnd"]} if bound else args, unique=True)
         if bound and win and win["pid"] != bound["pid"]:
             raise OperationError("目标窗口进程发生变化")
-        if control:
+        if has_control:
             if win:
                 bound = win
                 nodes = observe(win, args, mon, uia)
@@ -181,6 +183,8 @@ def keyboard_target(args, mon, ensure):
     win = resolve(args, unique=True)
     if not win:
         raise OperationError("未找到目标窗口")
+    from . import overlay
+    overlay.target(win)
     if mon is not None:
         win = ensure(win)
     else:

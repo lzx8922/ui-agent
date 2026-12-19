@@ -9,6 +9,6 @@ from .uia import UIA, Node, match_window, top_windows  # noqa: F401
 from .render import to_text, to_json, to_markdown, diff  # noqa: F401
 from . import actions  # noqa: F401
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 __all__ = ["UIA", "Node", "match_window", "top_windows",
            "to_text", "to_json", "to_markdown", "diff", "actions"]

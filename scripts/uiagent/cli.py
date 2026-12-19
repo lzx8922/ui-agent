@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 
+from . import control
 from . import actions as A
 from . import operations as ops
 from . import screen as S
@@ -120,6 +121,8 @@ def _publish_overlay(mon, res=None) -> None:
         ttl = float(cfg.get("overlay_ttl", 120))
     except (TypeError, ValueError):
         ttl = 120.0
+    if _OPTS.get("no_overlay"):
+        return
     if mon is not None and on:
         reason = (res.reason if res is not None else "")
         O.publish(mon, enabled=True, reason=reason, ttl=ttl)
@@ -151,6 +154,7 @@ def _ensure_window_on_screen(win: dict) -> dict:
         return win
     hwnd = win["hwnd"]
     if win.get("minimized"):
+        control.check()
         S.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
         time.sleep(0.2)
         win = match_window(None, None, hwnd) or win
@@ -217,6 +221,7 @@ def _open(ns) -> tuple[UIA, dict, list]:
         A.activate_hwnd(win["hwnd"])
         time.sleep(0.25)
         win = match_window(None, None, win["hwnd"]) or win
+    O.target(win)
     el = uia.element_from_hwnd(win["hwnd"])
     def _walk():
         return uia.walk(
@@ -312,6 +317,8 @@ def cmd_act(ns) -> None:
         win, nodes = ops.inspect_target(vars(ns), _OPTS.get("mon"))
     else:
         _, win, nodes = _open(ns)
+    if ns.unique and not ns.dry_run:
+        O.target(win)
     print(ops.act(vars(ns), win, nodes, _OPTS.get("mon")))
     if ns.then_tree and not ns.dry_run:
         after = ops.observe(win, vars(ns), _OPTS.get("mon"), UIA())
@@ -385,7 +392,9 @@ def cmd_watch(ns) -> None:
     print(f"watch '{win.get('title','')}' every {ns.interval}s, Ctrl+C 退出")
     try:
         while True:
+            control.check()
             time.sleep(ns.interval)
+            control.check()
             uia, win, nodes = _open(ns)
             cur = json.loads(to_json(nodes))
             if not ns.all:
@@ -475,9 +484,11 @@ def cmd_screen(ns) -> None:
 
     if ns.json:
         rt = S.load_runtime()
+        overlay_state = O.state()
         print(json.dumps({
             "monitors": [m.to_dict() for m in ms],
             "config": cfg,
+            "paused": control.paused(),
             "effective_screen": eff.to_dict() if eff else None,
             "resolution": res.to_dict() if res else None,
             "config_path": str(S.config_path()),
@@ -488,8 +499,9 @@ def cmd_screen(ns) -> None:
                 "owned_pids": len(rt.get("owned_pids") or {}),
             },
             "guard": A.guard_state(),
-            "overlay": {k: O.state().get(k) for k in
-                        ("enabled", "label", "device", "daemon_pid", "reason", "ttl")},
+            "overlay": {k: overlay_state.get(k) for k in
+                        ("enabled", "label", "device", "daemon_pid", "reason", "ttl",
+                         "host", "app", "phase", "action", "scale")},
         }, ensure_ascii=False, indent=1))
         return
 
@@ -583,6 +595,8 @@ def build_parser() -> argparse.ArgumentParser:
         sp.add_argument("--save", help="把快照存成 JSON 文件")
         sp.add_argument("--timeout", type=int, default=2000, help="单次 COM 超时 ms")
 
+    sub.add_parser("pause", help="暂停当前用户所有共用配置的 UI-Agent 任务")
+    sub.add_parser("resume", help="确认状态后允许后续操作，不回放旧任务")
     sp = sub.add_parser("windows", help="列出所有顶层窗口")
     sp.add_argument("--all", action="store_true", help="包含不可见窗口")
     sp.add_argument("--json", action="store_true")
@@ -713,17 +727,32 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 2
     ns = build_parser().parse_args(rest)
+    if ns.cmd in ("pause", "resume"):
+        if ns.cmd == "pause":
+            control.pause()
+            print("UI-Agent 已暂停。已发送的动作无法撤回。")
+        else:
+            control.resume()
+            print("已允许后续操作。不会重放之前的任务。")
+        return 0
     t0 = time.perf_counter()
-    if getattr(ns, "cmd", None) != "screen":
-        try:
-            gopts["observe_only"] = ns.cmd == "wait" or getattr(ns, "dry_run", False)
-            _configure_guard(gopts)
-        except S.GuardBlocked as e:
-            # 3 = 让路/围栏拒绝（自动切换判定两块屏都忙、参数围栏等），调用方稍后重试
-            print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)
-            return 3
+    preview = ns.cmd == "wait" or getattr(ns, "dry_run", False)
+    mutable = (ns.cmd in ("act", "key", "type", "activate", "launch") and not preview
+               or bool(getattr(ns, "move_window", None)))
+    O.begin(ns.cmd)
+    completed = False
     try:
-        ns.func(ns)
+        with control.exclusive(mutable):
+            if ns.cmd != "screen":
+                if not preview and ns.cmd not in ("windows", "diff"):
+                    control.check()
+                gopts["observe_only"] = preview
+                _configure_guard(gopts)
+            ns.func(ns)
+            completed = True
+    except control.Paused as e:
+        print(f"[ui-agent] {e}", file=sys.stderr)
+        return 3
     except (A.InputIncomplete, ops.OperationError, ValueError, TimeoutError) as e:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 1
@@ -731,6 +760,8 @@ def main(argv: list[str] | None = None) -> int:
         # 3 = 本次让路/被围栏拦截，未执行；调用方可以稍后重试
         print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)
         return 3
+    finally:
+        O.finish(completed)
     if getattr(ns, "verbose", False):
         print(f"\n耗时 {(time.perf_counter() - t0) * 1000:.0f}ms", file=sys.stderr)
     return 0
