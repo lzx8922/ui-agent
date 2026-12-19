@@ -425,7 +425,7 @@ def click_mouse(el, settle: float = 0.02) -> bool:
 
 
 # --------------------------------------------------------------------------- #
-# 键盘 / 剪贴板
+# 键盘输入
 # --------------------------------------------------------------------------- #
 VK = {
     "ENTER": 0x0D, "RETURN": 0x0D, "TAB": 0x09, "ESC": 0x1B, "SPACE": 0x20,
@@ -492,63 +492,24 @@ def _send_keys_raw(spec: str) -> str:
     return "keys_sent"
 
 
-# --- 剪贴板 ---------------------------------------------------------------- #
-CF_UNICODETEXT = 13
-GMEM_MOVEABLE = 0x0002
-
-# 64-bit 必须显式声明 restype/argtypes：默认 c_int 会把 HANDLE/指针截成 32 位，
-# GlobalLock 返回的地址再 memmove 就是 access violation（写 0x0）。
-kernel32.GlobalAlloc.restype = ctypes.c_void_p
-kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
-kernel32.GlobalLock.restype = ctypes.c_void_p
-kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
-kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
-kernel32.GlobalFree.argtypes = [ctypes.c_void_p]
-user32.OpenClipboard.argtypes = [ctypes.c_void_p]
-user32.OpenClipboard.restype = ctypes.c_bool
-user32.EmptyClipboard.restype = ctypes.c_bool
-user32.SetClipboardData.restype = ctypes.c_void_p
-user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
-user32.CloseClipboard.restype = ctypes.c_bool
-
-
-def _set_clipboard(text: str) -> bool:
-    if not user32.OpenClipboard(None):
-        return False
-    try:
-        user32.EmptyClipboard()
-        data = text.encode("utf-16-le") + b"\x00\x00"
-        h = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
-        if not h:
-            return False
-        p = kernel32.GlobalLock(h)
-        if not p:
-            kernel32.GlobalFree(h)
-            return False
-        ctypes.memmove(p, data, len(data))
-        kernel32.GlobalUnlock(h)
-        if not user32.SetClipboardData(CF_UNICODETEXT, h):
-            kernel32.GlobalFree(h)
-            return False
-        return True
-    finally:
-        user32.CloseClipboard()
-
-
-def _paste(text: str) -> None:
-    _set_clipboard(text)
-    _tap(ord("V"), [0x11])
-    time.sleep(0.03)
-
-
 # --- 键盘注入：Unicode SendInput（替代剪贴板粘贴，避免覆盖用户的剪贴板） --- #
 class _KEYBDINPUT(ctypes.Structure):
     _fields_ = [("wVk", wt.WORD), ("wScan", wt.WORD), ("dwFlags", wt.DWORD),
                 ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_void_p)]
 
 
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", wt.LONG), ("dy", wt.LONG), ("mouseData", wt.DWORD),
+                ("dwFlags", wt.DWORD), ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
 class _INPUTUNION(ctypes.Union):
-    _fields_ = [("ki", _KEYBDINPUT)]
+    # SendInput needs the native union size even for keyboard events.
+    _fields_ = [("ki", _KEYBDINPUT), ("mi", _MOUSEINPUT)]
+
+
+class InputIncomplete(RuntimeError):
+    """Some events may already have reached the application."""
 
 
 class _INPUT(ctypes.Structure):
@@ -581,17 +542,14 @@ def _send_unicode(text: str) -> None:
     sent = user32.SendInput(len(arr), arr, ctypes.sizeof(_INPUT))
     _note_self_input()
     if sent != len(arr):
-        # 极少数环境 SendInput 被拦截，退回剪贴板粘贴
-        _paste(text)
+        raise InputIncomplete(
+            f"SendInput sent {sent}/{len(arr)} events. Check the field before retrying.")
 
 
 def _type_text_raw(text: str) -> str:
     if not text:
         return "noop"
-    if any(ord(c) > 127 for c in text) or len(text) > 24:
-        _send_unicode(text)
-    else:
-        _send_keys_raw(text)
+    _send_unicode(text)
     return "typed"
 
 

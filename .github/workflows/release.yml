@@ -84,6 +84,7 @@ jobs:
           python -m compileall -q scripts
           python scripts/tests/test_autoswitch.py
           python scripts/tests/test_overlay.py
+          python scripts/tests/test_input.py
           python scripts/run.py --version
           python scripts/run.py windows
 

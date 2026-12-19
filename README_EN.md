@@ -236,7 +236,7 @@ python scripts\tests\selftest.py
 
 - This tool **does not access the network, upload anything, or collect telemetry**.
 - `runtime.json` only records window handles, PIDs, truncated titles (first 80 chars) and timestamps locally, to distinguish automation windows from user windows; delete it any time.
-- Typed text is injected only into the focused control via local `SendInput`, never through the clipboard (fallback to clipboard paste only when `SendInput` is blocked).
+- Typed text is injected only into the focused control via local `SendInput`, never through the clipboard. Incomplete sends report event counts. Check the field before retrying.
 
 ## Repository layout
 

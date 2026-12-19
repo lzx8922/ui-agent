@@ -767,6 +767,9 @@ def main(argv: list[str] | None = None) -> int:
             return 3
     try:
         ns.func(ns)
+    except A.InputIncomplete as e:
+        print(f"[ui-agent] {e}", file=sys.stderr)
+        return 1
     except S.GuardBlocked as e:
         # 3 = 本次让路/被围栏拦截，未执行；调用方可以稍后重试
         print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)

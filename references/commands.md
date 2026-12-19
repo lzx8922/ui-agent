@@ -231,7 +231,7 @@ run.py type "一段中文也没问题"
 run.py type "hello" -w "记事本"     # 先激活窗口再打
 ```
 
-走剪贴板 + `Ctrl+V` 直投，**中文不会乱码**，也不会逐字符模拟按键导致输入法干扰。
+Unicode SendInput 按原文输入，^s 也只写入两个字符。快捷键请用 key。
 大段文本（几千字）也很快。
 
 局限：只能往**当前有焦点**的地方打。先 `act --action focus` 或 `--name "输入框" --role Edit`

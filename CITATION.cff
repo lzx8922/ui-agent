@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use ui-agent in your research, teaching or project, please cite it as below."
 title: "ui-agent: Windows UI Automation as text for AI agents"
 type: software
-version: 1.3.0
+version: 1.3.2
 date-released: "2026-12-19"
 license: MIT
 repository-code: "https://github.com/lzx8922/ui-agent"
