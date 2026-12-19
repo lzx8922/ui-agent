@@ -3,17 +3,15 @@
 [![tests](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/lzx8922/ui-agent)](https://github.com/lzx8922/ui-agent/releases)
 
+> **Language / 语言**：[中文](README.md) · **English**
+
 **Let AI agents read and operate the Windows desktop as text — no screenshots, no pixel guessing.**
 
 `ui-agent` is built on Windows **UI Automation (UIA)**: it dumps any desktop app's control tree as compact text,
 locates controls by name / role / automation id / path, and acts on them through the controls' own UIA patterns
 (Invoke, Value, Toggle, Expand, Select) — with mouse/keyboard fallback only when a control has no pattern.
-
-It works as **three things at once**:
-
-- an **Agent Skill** (`SKILL.md` + `scripts/`) installable into Claude Code, Codex CLI, opencode, Cursor, WorkBuddy;
-- a standalone **CLI** (`python scripts/run.py ...`);
-- an stdio **MCP server** exposing 9 `ui_*` tools.
+It works as an **Agent Skill** (installable into Claude Code, Codex CLI, opencode, Cursor, WorkBuddy, etc.) and a
+standalone **CLI / MCP server**.
 
 ```
 $ python scripts/run.py tree -w "Notepad" -d 4 --compact
@@ -25,33 +23,44 @@ window='Notepad' hwnd=0x00010680 pid=2348 nodes=152 walk=982ms
   #7 Document 'Text editor'
   #9 MenuBar ''
     #10 MenuItem 'File'
+
+$ python scripts/run.py act -w "Notepad" --name "Maximize" --action click
+click -> Button 'Maximize' : invoked
 ```
+
+## Why not screenshots
+
+| | Screenshot + vision model | ui-agent (UIA text tree) |
+|---|---|---|
+| Coordinates | Estimated by the model, often off by tens of pixels | Exact rectangles from the system |
+| Text | Depends on OCR; small / stylized text fails | Original control text, character-perfect |
+| State | Can only "look at colors" | Hard properties like `[checked]` `[disabled]` `[focus]` |
+| Actions | Simulated mouse, affected by occlusion / DPI / scrolling | Calls the control's own Invoke / Value / Toggle pattern first; works on background windows too |
+| Cost | One image per step | A few hundred tokens per call, plain text |
+
+Best for **desktop apps with no API and no CLI** (Win32, WinUI, UWP, WPF, WinForms, Electron shells, some Qt apps):
+fill forms, click buttons, wait for dialogs, read results, batch operations. For in-page web DOM, use CDP / Playwright instead.
 
 ## Features
 
-- **Read**: `windows`, `tree`, `find`, `diff`, `watch`.
-- **Act**: `act` (`click` / `focus` / `toggle` / `expand` / `collapse` / `setvalue` / `info`), pattern-first.
-- **Input**: `type` injects Unicode text via `SendInput` (CJK, symbols, newlines; clipboard untouched);
-  `key` supports `^s`, `%{F4}`, `{ENTER}`, `+{TAB}`, etc.
+- **Read**: `windows` lists top-level windows; `tree` outputs an indexed control tree; `find` searches by text / role / automation id; `diff` compares snapshots; `watch` polls for UI changes.
+- **Act**: `act` supports `click` / `focus` / `toggle` / `expand` / `collapse` / `setvalue` / `info`, **pattern-first** — only falls back to coordinate clicks when a control has no pattern.
+- **Input**: `type` injects Unicode (CJK, symbols, newlines) via `SendInput`, without touching the clipboard; `key` supports `^s`, `%{F4}`, `{ENTER}`, `+{TAB}`, etc.
 - **Multi-monitor isolation + auto-switch (v1.2)**:
   - Per-Monitor v2 DPI awareness, so coordinates stay physical pixels on mixed-DPI setups.
-  - Target windows are kept on the effective automation monitor; user-opened windows are never dragged across
-    monitors — if the target lives on the other monitor, the guard follows that monitor for this call.
-  - Before any physical mouse/keyboard input, waits for the user to be idle, then restores cursor and foreground window;
-    `--uia-only` forbids all physical injection.
-  - **Auto-switch**: when the user takes over the preferred monitor (fullscreen video, media-player window,
-    foreground user window), automation moves to the other monitor and returns automatically once it is free.
-    If both monitors are busy, commands yield with exit code 3. Auto-switch **never moves user windows**:
-    if the target window is on the other monitor, the guard follows that monitor for the call instead.
+  - Target windows are kept on the automation monitor; user-opened windows are never dragged across monitors — if the target lives on the other monitor, the guard follows that monitor for the call.
+  - Before any physical mouse/keyboard input, waits for the user to be idle, then restores cursor and foreground window; `--uia-only` forbids all physical injection.
+  - **Auto-switch**: when the user takes over the preferred monitor (fullscreen video, media-player window, foreground user window), automation moves to the other monitor and returns automatically once it is free. If both monitors are busy, commands yield with exit code 3. In auto-switch mode **user windows are never moved** — if the target is on the other monitor, the guard follows that monitor instead.
 - **MCP server**: stdio JSON-RPC, 9 `ui_*` tools; re-resolves config and monitor state before every `tools/call`.
+- **Agent Skill**: root `SKILL.md` is the model-facing manual and command reference; `scripts/install.ps1` links it into hosts with a directory junction in one command.
 - **Small dependency footprint**: Python stdlib + `comtypes`; no network, no telemetry, no background service.
 
 ## Requirements
 
-- Windows 10 (1703+) / Windows 11, desktop session
-- Python 3.9+
-- `comtypes>=1.4`
-- Windows PowerShell 5.1+ (only for `scripts/*.ps1`)
+- **Windows 10 1703+ / Windows 11** (Per-Monitor v2 DPI awareness; older Windows 10 falls back)
+- **Python 3.9+**
+- `comtypes>=1.4` (generates the UIA type-library cache on first run)
+- Install / bootstrap scripts: Windows PowerShell 5.1 or PowerShell 7
 
 ## Quick start
 
@@ -60,34 +69,85 @@ git clone https://github.com/lzx8922/ui-agent.git
 cd ui-agent
 python -m pip install -r requirements.txt
 
+# Environment check: if windows can be listed, it works
 python scripts\run.py windows
 python scripts\run.py --version
-
-# Read -> locate -> act -> verify
-python scripts\run.py tree -w "Notepad" -d 4 --compact
-python scripts\run.py act -w "Notepad" --name "Maximize" --action click
 ```
 
-Or run the bootstrap script (finds Python, installs `comtypes`, smoke-tests; `-SelfTest` runs the end-to-end demo):
+The first call has a 1–3 s `comtypes` type-library generation cost; later calls use the cache.
+
+Bootstrap script (finds Python, installs `comtypes`, runs a smoke test; `-SelfTest` pops a demo window for end-to-end testing):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfTest
 ```
 
-## Install as an Agent Skill
+## Common commands
 
 ```powershell
-# Link this repo into every installed host (workbuddy / opencode / claude / codex / cursor / trae)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+# Standard loop: find window -> read tree -> locate -> act -> verify
+python scripts\run.py windows
+python scripts\run.py tree -w "Notepad" -d 4 --compact
+python scripts\run.py find "Save" -w "Notepad" --role Button
+python scripts\run.py act -w "Notepad" --name "Maximize" --action click
+python scripts\run.py tree -w "Notepad" -d 4 --compact
 
-# or only selected hosts / copy instead of junction
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets claude,codex
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets cursor -Copy
+# Set value / toggle / expand menu
+python scripts\run.py act -w "Login" --name "Username" --action setvalue --text "alice"
+python scripts\run.py act -w "Login" --name "Remember me" --action toggle
+python scripts\run.py act -w "Main" --name "File" --action expand
+
+# Type text and hotkeys (in isolation mode waits for idle, changes foreground, restores focus afterwards)
+python scripts\run.py type "hello"
+python scripts\run.py key "^s"
+python scripts\run.py key "%{F4}"
+
+# Launch and wait / activate / diff snapshots / watch changes
+python scripts\run.py launch notepad.exe -w "Notepad"
+python scripts\run.py activate -w "Title"
+python scripts\run.py diff a.json b.json
+python scripts\run.py watch -w "Title" --interval 0.5
+
+# Dual-monitor isolation and auto-switch
+python scripts\run.py screen
+python scripts\run.py screen --set auto
+python scripts\run.py screen --auto-switch on
+python scripts\run.py windows --on-screen
 ```
 
-Default skill directories: `%USERPROFILE%\.workbuddy\skills\ui-agent`, `%USERPROFILE%\.config\opencode\skills\ui-agent`,
-`%USERPROFILE%\.claude\skills\ui-agent`, `%USERPROFILE%\.codex\skills\ui-agent`, `%USERPROFILE%\.cursor\skills\ui-agent`, `%USERPROFILE%\.trae-cn\skills\ui-agent`.
-Start a new session after installing.
+For full arguments, output formats and edge cases see [`references/commands.md`](references/commands.md);
+for real-world pitfalls see [`references/pitfalls.md`](references/pitfalls.md).
+
+**Exit codes**: `0` success; `1` runtime error; `2` missing dependency / argument error; `3` guard yielded (not executed, retry later); `130` interrupted.
+
+## Install as an Agent Skill
+
+The directory containing `SKILL.md` is the skill root. Link this repo into each host's skills directory with the script (junction, **one source, all hosts in sync**):
+
+```powershell
+# Link into every installed host by default: workbuddy / opencode / claude / codex / cursor / trae (uninstalled ones are skipped)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+
+# Only selected hosts
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets claude,codex,opencode
+
+# Copy instead of junction when a host does not accept junctions
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets cursor -Copy
+
+# Remove the link (deletes only the link, not the source)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1 -Targets codex -Remove
+```
+
+| Host | Default skill directory |
+|---|---|
+| WorkBuddy | `%USERPROFILE%\.workbuddy\skills\ui-agent` |
+| opencode | `%USERPROFILE%\.config\opencode\skills\ui-agent` |
+| Claude Code | `%USERPROFILE%\.claude\skills\ui-agent` |
+| Codex CLI | `%USERPROFILE%\.codex\skills\ui-agent` |
+| Cursor | `%USERPROFILE%\.cursor\skills\ui-agent` |
+| TRAE CN | `%USERPROFILE%\.trae-cn\skills\ui-agent` |
+
+Start a **new session** after installing (hosts generally scan skills at startup). You can also copy the whole repo into the corresponding directory and name it `ui-agent`.
 
 ## As an MCP server
 
@@ -102,58 +162,107 @@ Start a new session after installing.
 }
 ```
 
-Tools: `ui_windows`, `ui_tree`, `ui_find`, `ui_act`, `ui_type`, `ui_keys`, `ui_launch`, `ui_snapshot`, `ui_diff`.
-See [`references/mcp-setup.md`](references/mcp-setup.md) for host-specific config snippets and verification.
+Tools: `ui_windows` `ui_tree` `ui_find` `ui_act` `ui_type` `ui_keys` `ui_launch` `ui_snapshot` `ui_diff`.
+Host-specific config locations, opencode's array-style `command`, TOML syntax and verification: [`references/mcp-setup.md`](references/mcp-setup.md).
 
 ## Configuration
 
-Config file: `%USERPROFILE%\.uiagent\config.json` (override with env var `UIAGENT_CONFIG`). See [`config.example.json`](config.example.json).
+Config file: `%USERPROFILE%\.uiagent\config.json` (override the path with env var `UIAGENT_CONFIG`).
+See [`config.example.json`](config.example.json); with no file the defaults below apply:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `screen` | `null` | Isolation: `null` off; `"auto"` prefer non-primary; `"primary"` / `"secondary"` / `"1"` / `"2"` |
-| `auto_switch` | `true` | Automatically move to the other monitor when the user occupies the preferred one, and back when free |
+| `screen` | `null` | Monitor isolation: `null` off; `"auto"` prefer non-primary; `"primary"` / `"secondary"` / `"1"` / `"2"` specify a preferred monitor |
+| `auto_switch` | `true` | Automatically use the other monitor when the user occupies the preferred one, and switch back once free |
 | `occupy_idle_ms` | `5000` | Real user input within this window counts as "actively using that monitor" |
-| `auto_move` | `true` | In fixed-screen mode, move target windows onto the preferred monitor; auto-switch mode only moves automation-owned windows, never user windows |
+| `auto_move` | `true` | In fixed-screen mode, move target windows onto the preferred monitor; in auto-switch mode only automation-owned windows are moved, never user windows |
 | `yield_ms` | `350` | Yield while the user had real input within this window |
 | `yield_wait_ms` | `1200` | Max yield wait before exiting with code 3 |
-| `restore_focus` | `true` | Restore previous foreground window after physical input |
+| `restore_focus` | `true` | Restore the previous foreground window after physical input |
 | `restore_cursor` | `true` | Restore cursor position after mouse clicks |
 | `uia_only` | `false` | Strict mode: no mouse/keyboard injection at all, UIA patterns only |
 
-Runtime state lives next to it in `runtime.json` (`owned_windows`, `owned_pids`, `last_self_input`) and can be deleted at any time.
+Runtime state lives next to it in `runtime.json`: `owned_windows` / `owned_pids` (windows touched and processes launched by automation, TTL 12 h) and `last_self_input` (timestamp of our own injected input, to distinguish real user input). Safe to delete — it rebuilds automatically.
+
+CLI supports one-off overrides: `--screen auto|primary|1|2|off`, `--no-switch`, `--occupy-ms N`, `--uia-only`, `--no-yield`, `--yield-ms N`, `--wait-ms N`, `--no-move`, `--keep-cursor`, `--no-restore-focus`.
+
+### Dual-monitor isolation & auto-switch at a glance
 
 ```powershell
 python scripts\run.py screen                      # monitors, preferred/effective screen, occupancy reasons
 python scripts\run.py screen --set auto           # prefer non-primary + auto-switch
 python scripts\run.py screen --set primary        # prefer primary + auto-switch
-python scripts\run.py screen --auto-switch off    # pin to preferred screen
 python scripts\run.py screen --off                # disable isolation
+python scripts\run.py screen --auto-switch off    # pin to preferred screen, no auto-switch
+python scripts\run.py screen --set-occupy-ms 5000 # tune the "actively using" threshold
 ```
+
+**Auto-switch decision** (recomputed before every call): the preferred monitor is considered occupied if any of the following holds → use the other monitor:
+1. A non-automation fullscreen window (covering ≥ 97% of the monitor: fullscreen video / game / F11);
+2. A video-player window (PotPlayer / VLC / MPV / MPC / Bilibili / iQiyi / Tencent Video / Youku / Douyin);
+3. The current foreground window is a user window on the preferred monitor.
+
+Once occupancy clears, the next call switches back to the preferred monitor. If the other monitor also has recent real input (cursor / foreground there) or is fullscreen, both monitors are "busy" → this call does nothing, exit code 3. Merely moving the cursor across does not count as occupancy, so it will not jump back and forth.
+
+**User windows are never moved**: in auto-switch mode windows you opened yourself (e.g. a browser) are never dragged onto the automation monitor — when the target is on the other monitor, the call "follows the target window" and temporarily applies the guard to that monitor (noted on stderr). Only windows launched by `launch` / fixed-screen mode (`--no-switch`) are moved.
 
 ## Tests
 
 ```powershell
-python scripts\tests\test_autoswitch.py   # pure-logic tests on synthetic monitors, runs on single-monitor CI
-python scripts\tests\selftest.py          # end-to-end test with a native demo window (needs a desktop session)
+# Auto-switch / occupancy logic tests: synthetic data, no real dual-monitor needed, CI-safe
+python scripts\tests\test_autoswitch.py
+
+# End-to-end test: pops a native Win32 demo window and closes it automatically
+python scripts\tests\selftest.py
 ```
 
-## Limitations
+## Known limitations
 
-- Windows has **one cursor, one keyboard, one foreground focus per session**. This tool minimizes interference
-  (UIA patterns first, screen fence, restore focus/cursor) but cannot provide a second independent input channel.
-- Elevated (admin) windows are blocked by UIPI; run the tool elevated to read them.
-- Chromium/Electron apps expose only the shell by default; start them with `--force-renderer-accessibility` or use CDP/Playwright for web content.
-- Custom-drawn UIs (DirectX games, some skinned apps) have no UIA tree.
-- Auto-switch is heuristic (fullscreen rect, known media-player process names, foreground window, input activity); use `--no-switch` / `--auto-switch off` if needed.
+- **Windows has one mouse pointer, one keyboard and one foreground focus per login session.** This tool minimizes interference through pattern-first UIA, the screen fence, and restoring focus/cursor afterwards, but there is no second independent input channel.
+- **UIPI privilege isolation**: elevated programs (Task Manager, UAC prompts, etc.) require running this tool as administrator to read them.
+- **Chromium/Electron exposes only the shell by default**: in-page controls need `--force-renderer-accessibility` or CDP/Playwright.
+- **Custom-drawn UIs (DirectX games, etc.) have no UIA tree**: use a screenshot approach or the app's own shortcuts.
+- **Auto-switch is heuristic**: based on fullscreen windows, common media-player process names, foreground window and input activity; niche players may not be detected — control manually with `--no-switch` / `--auto-switch off`.
+- Works only in a **Windows 10/11 desktop session**; no headless service sessions, Linux or macOS.
 
 ## Privacy
 
-No network access, no telemetry. `runtime.json` stays local and only stores window handles, PIDs, truncated titles, and timestamps.
+- This tool **does not access the network, upload anything, or collect telemetry**.
+- `runtime.json` only records window handles, PIDs, truncated titles (first 80 chars) and timestamps locally, to distinguish automation windows from user windows; delete it any time.
+- Typed text is injected only into the focused control via local `SendInput`, never through the clipboard (fallback to clipboard paste only when `SendInput` is blocked).
+
+## Repository layout
+
+```
+ui-agent/
+├─ SKILL.md                  Agent Skill entry (model-facing manual)
+├─ README.md / README_EN.md  Project docs (中文 / English)
+├─ LICENSE                   MIT
+├─ NOTICE.md                 Copyright, anti-plagiarism, inspiration and citation notice
+├─ CITATION.cff              Academic citation metadata (GitHub "Cite this repository")
+├─ CHANGELOG.md / CONTRIBUTING.md
+├─ config.example.json       Config template
+├─ requirements.txt
+├─ .github/
+│  ├─ dependabot.yml               Dependabot checks pip / actions weekly and opens PRs
+│  ├─ scripts/bump_version.py      Version sync script (3 places)
+│  └─ workflows/
+│     ├─ ci.yml                    Runs tests on every push / PR
+│     └─ release.yml               Bot tags, creates a Release, uploads a zip
+├─ scripts/
+│  ├─ run.py                  Unified entry point (CLI + mcp subcommand)
+│  ├─ mcp_server.py          stdio MCP server
+│  ├─ force_foreground.py    Force foreground (bypass foreground lock)
+│  ├─ bootstrap.ps1          Environment bootstrap
+│  ├─ install.ps1            Multi-host install
+│  ├─ tests/                 Self-tests
+│  └─ uiagent/                Core code (uia.py / actions.py / screen.py / render.py / cli.py)
+└─ references/               commands.md / mcp-setup.md / pitfalls.md
+```
 
 ## Related projects
 
-Reading the UI as an accessibility tree for agents is not new — these projects explore the same space and we thank them:
+"Reading the UI as an accessibility tree for agents" is not new — these projects explore the same space and we thank them:
 
 | Project | Form | Difference |
 |---|---|---|
@@ -168,26 +277,23 @@ The code here was written from scratch and **does not copy source code from the 
 
 ## Inspiration & Acknowledgements
 
-- **Inspiration**: the idea started from Apple's macOS / iOS **accessibility tree for blind users** — a screen reader
-  (VoiceOver) does not "look" at the screen; it reads the UI as a structured tree of roles, names and states so that
-  blind users can operate a computer precisely. AI agents should read the UI the same way, so we turned Windows
-  UI Automation into compact text plus stable targeting by name / role / automation id instead of guessing pixels from screenshots.
-- **Thanks**: to the Windows UI Automation and Python open-source community (pywinauto,
-  Python-UIAutomation-for-Windows, Windows-MCP and others) for exploring desktop automation. The `scripts/` here are an
-  independent implementation that only depends on the Python standard library and `comtypes`.
+- **Inspiration**: the idea started from Apple's macOS / iOS **accessibility tree for blind users** — a screen reader (VoiceOver) does not "look" at the screen; it reads the UI as a structured tree of roles, names and states so blind users can operate a computer precisely. AI agents should read the UI the same way, so we turned Windows UI Automation into compact text plus stable targeting by name / role / automation id instead of guessing pixels from screenshots.
+- **Thanks**: to the Windows UI Automation and Python open-source community (pywinauto, Python-UIAutomation-for-Windows, Windows-MCP and others) for exploring desktop automation. The `scripts/` here are an independent implementation that only depends on the Python standard library and `comtypes`.
 
 ## Citation & Copyright
 
-- **Copyright**: © 2026 lzx8922. Released under the [MIT License](LICENSE); you may use, modify and redistribute it
-  (including commercially) **provided you keep the original copyright notice and license text** (see `LICENSE` and [`NOTICE.md`](NOTICE.md)).
-- **No plagiarism**: do not strip or rewrite attribution / copyright notices and present this project — its code,
-  docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and
-  restoration) — as your own original work for papers, competitions, project applications or software-copyright registration.
-  Link back to this repository when you reference it.
-- **Cite**: use GitHub's "Cite this repository" (`CITATION.cff`) or:
+- **Copyright**: © 2026 lzx8922. Released under the [MIT License](LICENSE); you may use, modify and redistribute it (including commercially) **provided you keep the original copyright notice and license text** (see [`LICENSE`](LICENSE) and [`NOTICE.md`](NOTICE.md)).
+- **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
+- **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
   > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.2.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
-## Contributing & License
+- **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 
-PRs and issues are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md). Licensed under the MIT License — see [`LICENSE`](LICENSE). Copyright, anti-plagiarism and citation info: [`NOTICE.md`](NOTICE.md), [`CITATION.cff`](CITATION.cff).
+## Contributing
+
+Issues and PRs are welcome. Please run `scripts\tests\test_autoswitch.py` before submitting; see [`CONTRIBUTING.md`](CONTRIBUTING.md) for details.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Copyright, anti-plagiarism and inspiration: [`NOTICE.md`](NOTICE.md); academic citation format: [`CITATION.cff`](CITATION.cff).

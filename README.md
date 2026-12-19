@@ -3,6 +3,8 @@
 [![tests](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/lzx8922/ui-agent/actions/workflows/ci.yml)
 [![release](https://img.shields.io/github/v/release/lzx8922/ui-agent)](https://github.com/lzx8922/ui-agent/releases)
 
+> **Language / 语言**：**中文** · [English](README_EN.md)
+
 **让 AI 智能体直接「读懂」Windows 界面，而不是靠截图猜坐标。**
 
 `ui-agent` 基于 Windows 自带的 **UI Automation（UIA）** 无障碍接口：把任意桌面程序的控件树读成紧凑文本，
