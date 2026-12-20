@@ -31,7 +31,7 @@ NOTICE = "[HANDOFF_REQUIRED] 已暂停。请用户手动处理验证或授权，
 
 
 def handoff():
-    control.pause()
+    control.pause(handoff=True)
     return NOTICE
 
 

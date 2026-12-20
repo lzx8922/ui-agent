@@ -20,10 +20,24 @@ def paused():
     return flag().exists()
 
 
-def pause():
+def pause(*, handoff=False):
     path = flag()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.touch()
+    try:
+        with path.open("xb") as stream:
+            if handoff:
+                stream.write(b"handoff")
+    except FileExistsError:
+        if not path.is_file():
+            raise
+
+
+def needs_handoff():
+    try:
+        with flag().open("rb") as stream:
+            return stream.read(8) == b"handoff"
+    except OSError:
+        return False
 
 
 def resume():

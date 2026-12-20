@@ -100,7 +100,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.6.0"}
+SERVER = {"name": "uiagent", "version": "1.6.1"}
 
 UIA_ = None
 
@@ -470,6 +470,7 @@ def handle(req: dict) -> None:
         O.begin(name)
         completed = False
         status = "error"
+        busy = False
         try:
             if SAFE and name != "ui_windows":
                 if not any(args.get(k) for k in ("hwnd", "window", "pid")):
@@ -491,13 +492,14 @@ def handle(req: dict) -> None:
                 completed = True
             ok(mid, {"content": [{"type": "text", "text": str(text)}], "isError": False})
         except Exception as e:  # 出错也回文本，模型能自己看明白
+            busy = isinstance(e, ops.UserBusy)
             if isinstance(e, _scr.GuardBlocked):
                 status = "handoff" if "[HANDOFF_REQUIRED]" in str(e) else "blocked"
             ok(mid, {"content": [{"type": "text", "text": f"ERROR: {type(e).__name__}: {e}"}],
                      "isError": True})
         finally:
             safety.record("mcp", name, status, args.get("action"))
-            O.finish(completed)
+            O.finish(completed, "busy" if busy else status)
         return
     err(mid, -32601, f"未实现的方法 {method}")
 

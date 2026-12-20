@@ -324,9 +324,10 @@ def yielding(active):
     _progress(phase="yield" if active else "active")
 
 
-def finish(ok):
+def finish(ok, outcome=None):
     global _stamp
-    _progress(phase="done" if ok else "failed", ts=time.time())
+    phase = outcome if outcome in ("busy", "blocked", "handoff") else ("done" if ok else "failed")
+    _progress(phase=phase, ts=time.time())
     _stamp = None
 
 
@@ -420,6 +421,7 @@ def _font(height: int, bold: bool):
 
 
 _mode = "active"
+_animate = False
 _scale = 1.0
 _dark = True
 _esc = control.DoubleEscape()
@@ -434,7 +436,8 @@ _last_alpha = -1
 def _draw(hdc: int) -> None:
     """Paint to an arbitrary DC. Only the signature, never a boxed bitmap."""
     try:
-        glass.surface(hdc, WIN_W, WIN_H, _scale, _mode, _dark)
+        glass.surface(hdc, WIN_W, WIN_H, _scale, _mode, _dark,
+                      time.monotonic() if _animate else None)
     except Exception:
         brush = gdi32.CreateSolidBrush(_rgb(35, 90, 218))
         user32.FillRect(hdc, ctypes.byref(wt.RECT(0, 0, WIN_W, WIN_H)), brush)
@@ -458,8 +461,8 @@ def _draw(hdc: int) -> None:
         label("UI-Agent", (4, 79, 228, 111), 21, True, True)
         label("正在连接 Windows UI 自动化", (3, 112, 229, 134), 12, False, True)
     elif _mode == "paused":
-        label("已暂停", (52, 0, 108, 52), 15, True)
-        label("用户接管", (113, 0, 189, 52), 13, False)
+        label(_title, (52, 0, 108, 52), 15, True)
+        label(_sub, (113, 0, 189, 52), 13, False)
     else:
         label(_title, (68, 15, 312, 41), 16, True)
         label(_sub, (68, 37, 312, 61), 13, False)
@@ -496,12 +499,18 @@ def _wndproc(hwnd, msg, wparam, lparam):
 
 
 def describe(st, age, stopped):
-    if stopped or st.get("phase") == "yield":
-        return "paused", "已暂停", "用户接管"
-    if age < 0.55:
-        return "start", "UI-Agent", ""
     phase = st.get("phase", "active")
     action = st.get("action", "")
+    if stopped:
+        if phase == "handoff":
+            return "handoff", "已暂停 · 请手动验证", "处理后由你恢复"
+        return "paused", "已暂停", "用户接管"
+    if phase == "yield":
+        return "paused", "让路中", "等待空闲"
+    if action == "preview" and phase == "active":
+        return "active", "正在读取控件", (st.get("host") or "UI-Agent") + "   /   Excel  ·  屏幕 2"
+    if age < 0.55 and phase == "active":
+        return "start", "UI-Agent", ""
     text = {"preview": "悬浮窗预览", "windows": "读取窗口列表", "tree": "正在读取控件", "find": "查找控件",
             "act": "操作控件", "type": "输入文字", "key": "发送按键", "keys": "发送按键",
             "watch": "监听界面变化", "launch": "启动程序", "activate": "切换窗口",
@@ -513,6 +522,12 @@ def describe(st, age, stopped):
     sub = host + ("   /   " + app if app else "")
     if st.get("label"):
         sub += "  ·  " + (f"屏幕 {st['monitor_index']}" if app and st.get("monitor_index") else st["label"])
+    if phase == "busy":
+        return "busy", "已让路 · 本次未执行", sub
+    if phase == "blocked":
+        return "blocked", "操作受限 · 请检查", sub
+    if phase == "handoff":
+        return "done", "已恢复 · 未重放操作", sub
     if phase == "done":
         return "done", text + " · 调用完成", sub
     if phase == "failed":
@@ -521,7 +536,7 @@ def describe(st, age, stopped):
 
 
 def _tick() -> None:
-    global _shown, _title, _sub, _mode, _scale, _layout, _started, _esc
+    global _animate, _shown, _title, _sub, _mode, _scale, _layout, _started, _esc
     global _dark, _transparent, _theme_at, _next_refresh, _last_alpha, WIN_W, WIN_H
     clock = time.monotonic()
     if _shown and _esc.feed(bool(user32.GetAsyncKeyState(0x1b) & 0x8000), clock):
@@ -537,7 +552,9 @@ def _tick() -> None:
     idle = now - float(st.get("ts") or 0)
     ttl = float(st.get("ttl") or DEFAULT_TTL)
     stopped = control.paused()
-    if st.get("phase") in ("done", "failed") and not stopped:
+    if stopped and control.needs_handoff():
+        st["phase"] = "handoff"
+    if st.get("phase") in ("done", "failed", "busy", "blocked", "handoff") and not stopped:
         ttl = min(ttl, 3.0)
     if not st.get("enabled") or not (0 <= idle <= ttl) or not st.get("work"):
         if _shown:
@@ -554,6 +571,9 @@ def _tick() -> None:
     _mode, _title, _sub = describe(st, age, stopped)
     if clock >= _theme_at or not _shown:
         _dark, _transparent = glass.theme()
+        motion = wt.BOOL()
+        # SPI_GETCLIENTAREAANIMATION. Respect Windows reduced motion.
+        _animate = bool(user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(motion), 0) and motion.value)
         _theme_at = clock + 2
     work = st["work"]
     _scale = max(1.0, min(4.0, float(st.get("scale") or 1)))
@@ -573,6 +593,8 @@ def _tick() -> None:
             glass.backdrop(_hwnd, _dark, _transparent)
         user32.InvalidateRect(_hwnd, None, False)
         _layout = layout
+    elif _animate and _mode == "active":
+        user32.InvalidateRect(_hwnd, None, False)
     fade = max(0, min(1, age/0.18, (ttl-idle)/0.24))
     alpha = round(232*fade) if _transparent else 255
     if alpha != _last_alpha:

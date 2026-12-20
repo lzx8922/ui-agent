@@ -81,6 +81,54 @@ class GlassControlTests(unittest.TestCase):
         with control.exclusive():
             pass
 
+    def test_root_snapshot(self):
+        from uiagent.uia import UIA
+        from unittest.mock import Mock
+        uia = object.__new__(UIA)
+        uia.req, uia.content = object(), Mock()
+        root = Mock()
+        with patch.object(uia, "_node", return_value=Mock(ctid=50004)) as node:
+            uia.walk(root, max_depth=0)
+            self.assertIs(node.call_args.args[0], root.BuildUpdatedCache.return_value)
+            root.BuildUpdatedCache.side_effect = OSError
+            uia.walk(root, max_depth=0)
+            self.assertIs(node.call_args.args[0], root)
+
+    def test_task_preview(self):
+        overlay.begin("preview")
+        st = overlay.publish(self.mon)
+        self.assertEqual(overlay.describe(st, .05, False),
+                         ("active", "正在读取控件", "Demo   /   Excel  ·  屏幕 2"))
+        self.assertEqual(overlay.describe(st, .05, True)[0], "paused")
+
+    def test_busy_is_terminal(self):
+        overlay.publish(self.mon)
+        overlay.finish(False, "busy")
+        mode, title, _ = overlay.describe(overlay.state(), .01, False)
+        self.assertEqual(mode, "busy")
+        self.assertIn("未执行", title)
+        self.assertFalse(control.paused())
+
+    def test_yield_is_temporary(self):
+        st = dict(phase="yield")
+        self.assertEqual(overlay.describe(st, .1, False)[1], "让路中")
+        self.assertEqual(overlay.describe(st, .1, True)[1], "已暂停")
+
+    def test_handoff_is_persistent(self):
+        mcp_server.safety.handoff()
+        self.assertTrue(control.needs_handoff())
+        st = dict(phase="handoff")
+        self.assertEqual(overlay.describe(st, .1, True)[0], "handoff")
+        control.resume()
+        self.assertFalse(control.needs_handoff())
+        self.assertEqual(overlay.describe(st, .1, False)[0], "done")
+
+    def test_signal_motion(self):
+        self.assertEqual(glass.levels("active"), (9, 18, 27, 18, 9))
+        self.assertNotEqual(glass.levels("active", 0), glass.levels("active", .5))
+        for mode in ("paused", "busy", "blocked", "handoff", "done", "failed"):
+            self.assertEqual(glass.levels(mode, 0), glass.levels(mode, .5))
+
     def test_overlay_state(self):
         st = overlay.publish(self.mon)
         self.assertEqual(st["scale"], 1.5)

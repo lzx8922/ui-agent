@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ctypes as c
 from ctypes import wintypes as w
+import math
 import sys
 import winreg
 
@@ -106,7 +107,21 @@ def _rim(g, width, height, scale, mode):
             gd.GdipDeletePath(path)
 
 
-def surface(hdc, width, height, scale, mode, dark):
+def levels(mode, clock=None):
+    if mode in ("paused", "busy", "handoff"):
+        return (13, 13)
+    if mode in ("blocked", "failed"):
+        return (5, 20)
+    if mode == "done":
+        return (6, 6, 6)
+    base = (9, 18, 27, 18, 9)
+    if clock is None:
+        return base
+    return tuple(round(h * (.84 + .16 * math.sin(clock * 5 - i * 1.1)))
+                 for i, h in enumerate(base))
+
+
+def surface(hdc, width, height, scale, mode, dark, clock=None):
     if not _token.value:
         checked(gd.GdiplusStartup(ref(_token), ref(Startup(1)), None))
     g, gradient, ink = ptr(), ptr(), ptr()
@@ -141,7 +156,7 @@ def surface(hdc, width, height, scale, mode, dark):
             gd.GdipFillRectangleI(g, ink, width//2-int(35*scale), height-int(20*scale),
                                   int(70*scale), max(2, round(2*scale)))
         else:
-            bars = (13, 13) if mode == "paused" else (9, 18, 27, 18, 9)
+            bars = levels(mode, clock)
             for i, h in enumerate(bars):
                 left = width - round((19 + i*6)*scale)
                 thickness = max(2, round(3*scale))

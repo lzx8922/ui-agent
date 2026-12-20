@@ -98,7 +98,7 @@ Run `python scripts/setup_opencode.py` in the skill directory, reload OpenCode a
 
 Enable with `python scripts/run.py screen --background on`. Use UIA patterns on an existing secondary window. `act --action setvalue` requires ValuePattern. Launch, restore, focus, moving windows and global input are blocked. Recent input (two seconds) blocks mutations. A missing secondary display never redirects work to the primary.
 
-An app can still open dialogs or change focus. A foreground change across an action pauses automation. For independent input use a separate VM or session. `screen --background off` lifts the policy but keeps secondary display and strict UIA settings. `screen --preview-overlay` shows a five-second preview even on one display. Set `UIAGENT_HOST` to override host detection.
+An app can still open dialogs or change focus. A foreground change across an action pauses automation. For independent input use a separate VM or session. `screen --background off` lifts the policy but keeps secondary display and strict UIA settings. `screen --preview-overlay` shows a five-second task card with sample Excel and screen 2 labels. Live activity bars respect Windows animation preferences. A temporary wait, a skipped action and a manual pause have distinct labels. Set `UIAGENT_HOST` to override host detection.
 
 
 ### Glass overlay and takeover in v1.5
@@ -338,7 +338,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.1) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 

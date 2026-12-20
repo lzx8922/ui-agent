@@ -13,6 +13,10 @@ from . import screen as S
 from .uia import INTERACTIVE, UIA, match_window
 
 
+class UserBusy(S.GuardBlocked):
+    """The operator is using the desktop. Nothing was sent."""
+
+
 class OperationError(RuntimeError):
     pass
 
@@ -134,7 +138,7 @@ def _background_gate(win, mon):
     if not fg or fg == win["hwnd"]:
         raise S.GuardBlocked("无法确认独立前台窗口，已让路")
     if S.user_idle_ms(require_known=True) < 2000:
-        raise S.GuardBlocked("检测到用户正在操作，副屏只读，未执行控件动作")
+        raise UserBusy("检测到用户正在操作，副屏只读，未执行控件动作")
     return fg
 
 

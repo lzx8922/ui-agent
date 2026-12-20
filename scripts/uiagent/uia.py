@@ -285,6 +285,13 @@ class UIA:
                 i += 1
             return node
 
+        # Unlike children from the cache-aware walker, HWND roots may be uncached.
+        try:
+            cached_root = root_el.BuildUpdatedCache(self.req)
+            if cached_root:
+                root_el = cached_root
+        except (AttributeError, OSError, comtypes.COMError):
+            pass
         rec(root_el, 0, ())
         # 控件的内部实现节点（ControlType=0、无名无值、无子）纯噪音，剔掉
         nodes = [n for n in nodes

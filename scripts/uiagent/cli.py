@@ -453,7 +453,7 @@ def cmd_screen(ns) -> None:
             raise S.GuardBlocked("预览不能与更改屏幕设置同时执行")
         O.begin("preview")
         O.publish(S.resolve_screen("auto", ms), ttl=5)
-        print("悬浮窗预览 5 秒")
+        print("任务悬浮窗预览 5 秒（Excel 和屏幕 2 为示例数据）")
         return
     changed = False
     if getattr(ns, "overlay_stop", False):
@@ -790,6 +790,7 @@ def main(argv: list[str] | None = None) -> int:
     O.begin(ns.cmd)
     completed = False
     status = "error"
+    busy = False
     try:
         with control.exclusive(mutable):
             if ns.cmd != "screen":
@@ -810,6 +811,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ui-agent] {e}", file=sys.stderr)
         return 1
     except S.GuardBlocked as e:
+        busy = isinstance(e, ops.UserBusy)
         status = "blocked"
         # 3 = 本次让路/被围栏拦截，未执行；调用方可以稍后重试
         print(f"[ui-agent] 已让路（未执行）: {e}", file=sys.stderr)
@@ -817,7 +819,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         safety.record("cli", ns.cmd, status, getattr(ns, "action", None))
         if not getattr(ns, "preview_overlay", False):
-            O.finish(completed)
+            O.finish(completed, "busy" if busy else status)
     if getattr(ns, "verbose", False):
         print(f"\n耗时 {(time.perf_counter() - t0) * 1000:.0f}ms", file=sys.stderr)
     return 0
