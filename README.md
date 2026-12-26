@@ -83,6 +83,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 
 ## 常用命令
 
+### 增量读取（v1.8.0）
+
+- 预计连续读取同一窗口时，首次使用 `tree --hwnd H --compact --since start` 或 MCP `ui_tree(hwnd=H, compact=true, since="start")`。OpenCode 专用代理只用 `uia_ui_tree`。后续带回最近一次响应首行第二项游标，保持窗口和视图参数一致。单次查询可直接使用普通 tree。
+- `FULL` 丢弃旧树并载入当前全文，`DELTA` 按 #序号替换或新增整行并删除 `-#序号`，`SAME` 沿用已有树。上下文丢失时用 start 重新读取。缺少游标、树被截断或缓存不可用时不能据此断言控件消失。每个任务独立维护游标，不用旧序号直接执行修改，动作前仍须核对身份。
+
+缓存目录为配置旁的 `tree-cache-v1`，仅保留范围和节点摘要，不保存明文控件树。有效期 15 分钟，写入时清理过期项并保留最近 32 份。每次重新遍历 UIA。使用 `--tokens` 可选测量文本输出，需要本地 tiktoken 和预先缓存的 o200k_base 词表。详见 [实测数据与复现方法](references/token-benchmark.md)。
+
 ### 控件指纹与重定位（v1.7.0）
 
 同一窗口中按钮顺序变化后，可以使用预演返回的指纹查找原控件。以下以本地演示表单为例，用当前句柄替换 H，把第一步返回的完整 ua1- 字符串替换 TOKEN。
@@ -364,7 +371,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.7.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.8.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。

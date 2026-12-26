@@ -2,6 +2,13 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.8.0] - 2026-12-26
+
+### Added
+- CLI tree --since 与 MCP ui_tree.since 支持跨进程增量读取，完整返回、按序号更新与删除、无变化三种响应。原有完整输出仍是默认行为。
+- 按窗口和视图隔离的本地摘要缓存。缓存失效自动重新建立，截断时不产生游标。保持原有受限工具范围。
+- 可选 --tokens 本地统计、19 项新增测试和可复现的 Windows UIA 分词基准。四次演示表单查询计入工具参数后从 364 降至 249 Token，首次查询增加开销。详见 references/token-benchmark.md。
+
 ## [1.7.0] - 2026-12-26
 
 ### Added

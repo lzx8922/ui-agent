@@ -31,7 +31,7 @@ _scr.set_dpi_awareness()                                        # noqa: E402
 from uiagent import actions as A                                  # noqa: E402
 from uiagent import overlay as O                                   # noqa: E402
 from uiagent.render import diff as diff_snap, to_json, to_text     # noqa: E402
-from uiagent import control, safety
+from uiagent import control, safety, delta
 from uiagent import operations as ops
 from uiagent.uia import UIA, match_window, top_windows  # noqa: E402
 
@@ -100,7 +100,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.7.0"}
+SERVER = {"name": "uiagent", "version": "1.8.0"}
 
 UIA_ = None
 
@@ -212,11 +212,18 @@ def t_windows(a):
 
 
 def t_tree(a):
-    win, nodes = _target(a)
-    text = to_text(nodes, show_rect=bool(a.get("rect")), drop_empty=bool(a.get("compact", True)))
+    delta.validate(a)
+    if a.get("since") is not None and not SAFE:
+        win, nodes = ops.inspect_target(a, _MON)
+        safety.check_challenge(nodes)
+        O.target(win)
+    else:
+        win, nodes = _target(a)
     if a.get("json"):
         return _header(win, nodes) + "\n" + to_json(nodes)
-    return _header(win, nodes) + "\n" + text
+    _, output = delta.render(win, nodes, a, _header(win, nodes),
+                             compact=bool(a.get("compact", True)))
+    return output
 
 
 def t_find(a):
@@ -318,6 +325,8 @@ TOOLS = [
         "description": "把一个窗口的控件读成缩进文本树：每行 `#序号 控件类型 '名称' value=.. [状态]`。"
                        "这是替代截图的主要手段，序号可直接给 ui_act 用。",
         "inputSchema": {"type": "object", "properties": {
+            "hwnd": {"type": "integer", "minimum": 1},
+            "since": {"type": "string", "description": "必须指定 hwnd。首次 start，后续传上次返回的游标。FULL 替换全部，DELTA 替换节点及删除 -#，SAME 无变化。"},
             "window": {"type": "string", "description": "窗口标题子串或正则；省略则用前台窗口"},
             "pid": {"type": "integer"},
             "depth": {"type": "integer", "description": "最大深度，默认 12"},

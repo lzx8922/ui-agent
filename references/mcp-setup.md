@@ -16,7 +16,7 @@ python -X utf8 "<SKILL_DIR>/scripts/run.py" mcp
 |---|---|---|
 | `ui_handoff` | 无 | 暂停并交给用户处理验证或授权 |
 | `ui_windows` | `all?` | 列顶层窗口 |
-| `ui_tree` | `window/pid/hwnd?`, `depth?`, `max_nodes?`, `rect?`, `compact?`, `json?`, `raw?` | 读控件树 |
+| `ui_tree` | `window/pid/hwnd?`, `since?`（指定 hwnd 后传 start 或上次游标）, `depth?`, `max_nodes?`, `rect?`, `compact?`, `json?`, `raw?` | 读控件树 |
 | `ui_find` | `text?`, `auto_id?`, `role?`, `exact?`, `window?` | 搜控件 |
 | `ui_act` | `action`, `window/pid/hwnd?`, `index/path/name/auto_id/role`, `text?`, `exact?`, `unique?`, `dry_run?`, `expect?`, `expect_timeout?` | 操作或预演。expect 等待同窗口新出现的可见控件全名 |
 | `ui_wait` | `window/pid/hwnd?`, `name/auto_id/role?`, `exact?`, `visible?`, `disappear?`, `wait_timeout?` | 只读等待，默认 10 秒 |

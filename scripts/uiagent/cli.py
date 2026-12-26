@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import control, safety
+from . import control, safety, delta
 from . import actions as A
 from . import operations as ops
 from . import screen as S
@@ -285,7 +285,19 @@ def cmd_windows(ns) -> None:
 
 
 def cmd_tree(ns) -> None:
-    uia, win, nodes = _open(ns)
+    delta.validate(vars(ns))
+    if ns.tokens and (ns.json or ns.markdown):
+        raise ValueError("Token 统计仅支持文本树")
+    if ns.since is not None:
+        win = ops.resolve(vars(ns), unique=True)
+        if not win:
+            raise ops.OperationError("未找到目标窗口")
+        uia = UIA(timeout_ms=getattr(ns, "timeout", 2000))
+        nodes = ops.observe(win, vars(ns), _OPTS.get("mon"), uia)
+        safety.check_challenge(nodes)
+        O.target(win)
+    else:
+        uia, win, nodes = _open(ns)
     meta = _meta(win, nodes, uia)
     if ns.save:
         p = Path(ns.save)
@@ -298,8 +310,10 @@ def cmd_tree(ns) -> None:
     else:
         head = (f"window='{meta['window']}' hwnd=0x{meta['hwnd']:08X} "
                 f"pid={meta['pid']} nodes={meta['nodes']} walk={meta['walk_ms']}ms")
-        print(head)
-        print(to_text(nodes, show_rect=ns.rect, drop_empty=ns.compact))
+        full, output = delta.render(win, nodes, vars(ns), head, compact=ns.compact)
+        if ns.tokens:
+            print(delta.stats(full, output), file=sys.stderr)
+        print(output)
     if ns.save and not ns.json:
         print(f"\n已保存快照: {ns.save}", file=sys.stderr)
 
@@ -647,6 +661,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("tree", help="打印某个窗口的控件树")
     tree_opts(sp)
+    sp.add_argument("--since", help="start 或上次控件树游标，仅支持明确的 hwnd")
+    sp.add_argument("--tokens", action="store_true", help="离线统计文本树 Token，输出至 stderr")
     sp.set_defaults(func=cmd_tree)
 
     sp = sub.add_parser("find", help="在窗口里按名字/角色搜索元素")

@@ -2,12 +2,17 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.7.0"
+  version: "1.8.0"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
 
 # ui-agent — 把 Windows 界面读成文本树
+
+### 增量读取（v1.8.0）
+
+- 预计连续读取同一窗口时，首次使用 `tree --hwnd H --compact --since start` 或 MCP `ui_tree(hwnd=H, compact=true, since="start")`。OpenCode 专用代理只用 `uia_ui_tree`。后续带回最近一次响应首行第二项游标，保持窗口和视图参数一致。单次查询可直接使用普通 tree。
+- `FULL` 丢弃旧树并载入当前全文，`DELTA` 按 #序号替换或新增整行并删除 `-#序号`，`SAME` 沿用已有树。上下文丢失时用 start 重新读取。缺少游标、树被截断或缓存不可用时不能据此断言控件消失。每个任务独立维护游标，不用旧序号直接执行修改，动作前仍须核对身份。
 
 ### 控件指纹（v1.7.0）
 
