@@ -41,5 +41,6 @@ jobs:
           python scripts/tests/test_glass_control.py
           python scripts/tests/test_background.py
           python scripts/tests/test_safe.py
+          python scripts/tests/test_fingerprint.py
           python scripts/run.py --version
           python scripts/run.py windows

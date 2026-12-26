@@ -7,7 +7,7 @@ import math
 import time
 
 from . import actions as A
-from . import control, safety
+from . import control, safety, fingerprint
 from .events import Changes
 from . import screen as S
 from .uia import INTERACTIVE, UIA, match_window
@@ -143,6 +143,7 @@ def _background_gate(win, mon):
 
 
 def act(args, win, nodes, mon):
+    args = fingerprint.options(args)
     action = args.get("action", "click")
     delay = seconds(args.get("delay", 0.25))
     expect = args.get("expect")
@@ -152,7 +153,13 @@ def act(args, win, nodes, mon):
         raise OperationError("[UIA_UNAVAILABLE] 未获取控件，停止操作。请用户检查目标的无障碍支持。")
     if action != "info" and not args.get("dry_run"):
         safety.check_challenge(nodes)
-    hits = matches(nodes, args)
+    details = ""
+    if args.get("fingerprint"):
+        node, evidence = fingerprint.Snapshot(win, nodes, args).resolve(args["fingerprint"])
+        hits = [node]
+        details = " " + evidence
+    else:
+        hits = matches(nodes, args)
     if not hits:
         raise OperationError("未找到匹配控件，请重新读取 UIA 树")
     if args.get("unique"):
@@ -161,8 +168,12 @@ def act(args, win, nodes, mon):
         if any(n.truncated for n in nodes):
             raise OperationError("控件树不完整，无法确认唯一性。请提高 depth 或 max_nodes")
     node = hits[0]
+    if args.get("remember"):
+        details = " " + fingerprint.Snapshot(win, nodes, args).capture(node)
+    if args.get("fingerprint") and not args.get("dry_run") and not A.guard_state()["uia_only"]:
+        raise S.GuardBlocked("指纹执行需要 uia-only 或副屏后台模式")
     if args.get("dry_run"):
-        return f"preview hwnd={win['hwnd']} action={action} matches={len(hits)} {summary(hits)} states={node.states}"
+        return f"preview hwnd={win['hwnd']} action={action} matches={len(hits)} {summary(hits)} states={node.states}{details}"
     if "password" in node.states and action != "info":
         raise control.Paused(safety.handoff())
     if "disabled" in node.states and action != "info":
@@ -187,7 +198,7 @@ def act(args, win, nodes, mon):
         control.check()
         result = _dispatch(action, node, args)
         safety.dispatched(result)
-        message = f"{action} -> {node.role} '{node.name}' : {result}"
+        message = f"{action} -> {node.role} '{node.name}' : {result}{details}"
         if expect is not None:
             try:
                 return message + " verified " + wait(check, mon, bound=win)

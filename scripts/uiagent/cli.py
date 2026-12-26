@@ -321,6 +321,7 @@ def cmd_find(ns) -> None:
 
 
 def cmd_act(ns) -> None:
+    vars(ns).update(ops.fingerprint.options(vars(ns)))
     if ns.dry_run or ns.unique:
         win, nodes = ops.inspect_target(vars(ns), _OPTS.get("mon"))
     else:
@@ -670,6 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
                              "setvalue", "info"])
     sp.add_argument("--text", help="setvalue 时要写入的内容")
     sp.add_argument("--delay", type=float, default=0.25, help="动作后等待秒数")
+    sp.add_argument("--remember", action="store_true", help="配合 --hwnd 和 --dry-run 生成控件指纹")
+    sp.add_argument("--fingerprint", help="在同一窗口的最新控件树内重新定位")
     sp.add_argument("--then-tree", action="store_true", help="动作后重新打印整棵树")
     sp.add_argument("--unique", action="store_true", help="仅对唯一窗口和唯一控件执行")
     sp.add_argument("--dry-run", action="store_true", help="只读预演，不移窗或执行动作")

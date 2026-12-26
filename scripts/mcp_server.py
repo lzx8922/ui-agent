@@ -100,7 +100,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.6.1"}
+SERVER = {"name": "uiagent", "version": "1.7.0"}
 
 UIA_ = None
 
@@ -229,6 +229,9 @@ def t_find(a):
 
 
 def t_act(a):
+    if "fingerprint" in a and a["fingerprint"] is None:
+        raise ops.fingerprint.Uncertain("[INVALID_FINGERPRINT] 指纹不能为空")
+    a = ops.fingerprint.options(a)
     if not a.get("action"):
         raise ops.OperationError("需要 action")
     if a.get("dry_run") or a.get("unique"):
@@ -345,6 +348,8 @@ TOOLS = [
                             "path": {"type": "string", "description": "如 3/0/1"},
                             **WINDOW_FIELDS, **CONTROL_FIELDS,
                             "text": {"type": "string", "description": "setvalue 的内容"},
+                            "remember": {"type": "boolean", "description": "仅与 hwnd、dry_run 和选择条件一起使用，生成指纹"},
+                            "fingerprint": {"type": "string", "description": "同一 hwnd 内重新定位，不可混用其他选择条件"},
                             "unique": {"type": "boolean", "description": "要求唯一窗口和唯一控件"},
                             "dry_run": {"type": "boolean", "description": "只读预演"},
                             "expect": {"type": "string", "description": "等待同窗口新出现的可见控件全名"},

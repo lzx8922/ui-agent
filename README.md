@@ -83,6 +83,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 
 ## 常用命令
 
+### 控件指纹与重定位（v1.7.0）
+
+同一窗口中按钮顺序变化后，可以使用预演返回的指纹查找原控件。以下以本地演示表单为例，用当前句柄替换 H，把第一步返回的完整 ua1- 字符串替换 TOKEN。
+
+```powershell
+python scripts/run.py act --hwnd H --name Submit --exact --remember --dry-run
+python scripts/run.py act --hwnd H --fingerprint TOKEN --dry-run
+python scripts/run.py --uia-only act --hwnd H --fingerprint TOKEN --action click
+```
+
+- 先核对预演及用户授权，再执行最后一步。MCP 使用现有 `ui_act`，首次传 `hwnd`、`action`、选择条件、`remember=true` 和 `dry_run=true`。以后传同一 hwnd、action 和 fingerprint，去掉旧选择条件。实际操作须启用后台或严格 UIA 模式。
+- 指纹核对 HWND、PID、视图、角色、类名、名称、自动化标识和有名称或标识的上级分组。名称和标识齐全时标记 `confidence=high`。仅有一项时还需分组，缺少目标标识时还需相邻控件佐证，标记 `context`。这是规则分级，不是统计概率。`relocated=true` 表示树路径变化，像素移动不一定改变路径。
+- 指纹不保存控件值或截屏，不写入本地指纹库。摘要不是凭证，不能证明业务记录身份。动态列表、窗口重开、切换业务记录或身份不确定时应重新核对。拒绝截断、重复、禁用、屏外或条件不足的目标。禁止回退旧序号、猜坐标或自动重试。
+
 ### OpenCode 2 专用代理与人工接管（v1.6.0）
 
 在技能根目录运行 `python scripts/setup_opencode.py`，重载 OpenCode 后选择 **ui-agent**。仅支持普通 JSON。安装器保留已有配置，若 `uia` 或 `ui-agent` 同名配置不同则停止。移除时只删除新增的 `agents.ui-agent` 和 `mcp.servers.uia`。
@@ -350,7 +364,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.1) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.7.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。

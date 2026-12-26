@@ -85,6 +85,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 
 ## Common commands
 
+### Control fingerprints (v1.7.0)
+
+Run `act --hwnd H --name Submit --exact --remember --dry-run` on the demo form. Replace H with its current handle. Copy the returned token into `act --hwnd H --fingerprint TOKEN --dry-run`. Check the preview and the underlying record before executing in strict UIA or background mode. MCP uses the same `ui_act` tool with `remember`, `dry_run` and `fingerprint`.
+
+The selector binds the window, process, view, role, class, name, automation ID and identified ancestors. Name-only controls require corroborating neighbors and a group. Confidence labels describe rules, not probabilities. A changed tree path sets `relocated=true`. Duplicate identities, incomplete trees and insufficient evidence stop the operation. Fingerprints do not confer permission or identify business records. Never retry by the old index.
+
 ### Restricted OpenCode 2 agent and human handoff (v1.6.0)
 
 Run `python scripts/setup_opencode.py` in the skill directory, reload OpenCode and select **ui-agent**. The installer merges plain JSON and stops on conflicting names. To remove it, delete only the added `agents.ui-agent` and `mcp.servers.uia` entries.
@@ -338,7 +344,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.6.1) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.7.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 
