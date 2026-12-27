@@ -41,7 +41,7 @@ def _load(folder, cursor, scope):
     path = folder / (cursor + ".json")
     try:
         stat = path.stat()
-        if stat.st_size > 256000 or not 0 <= time.time() - stat.st_mtime < TTL:
+        if stat.st_size > 256000 or not -1 <= time.time() - stat.st_mtime < TTL:
             return None
         data = path.read_bytes()
         if digest(data) != cursor:
@@ -74,10 +74,10 @@ def _save(folder, key, data):
         if not KEY.fullmatch(p.stem):
             continue
         try:
-            files.append((p.stat().st_mtime, p))
+            files.append((p.stem == key, p.stat().st_mtime, p))
         except OSError:
             continue
-    for i, (stamp, path) in enumerate(sorted(files, reverse=True)):
+    for i, (_, stamp, path) in enumerate(sorted(files, reverse=True)):
         if i >= LIMIT or now - stamp >= TTL:
             try:
                 path.unlink(missing_ok=True)

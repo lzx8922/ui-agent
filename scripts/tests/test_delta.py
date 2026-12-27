@@ -88,6 +88,12 @@ class DeltaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.read(**kw)
 
+    def test_clock_resolution(self):
+        # NTFS timestamps can lead the Windows Python clock slightly.
+        stamp = next(self.folder.iterdir()).stat().st_mtime
+        with patch.object(delta.time, "time", return_value=stamp - 0.015):
+            self.assertEqual(self.read(), "SAME " + self.cursor)
+
     def test_expiry(self):
         p = next(self.folder.iterdir())
         os.utime(p, (1, 1))

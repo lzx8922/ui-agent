@@ -81,16 +81,24 @@ jobs:
         if: steps.ver.outputs.needs_release == 'true'
         shell: bash
         run: |
+          set -eo pipefail
+          check() {
+            python "$@" 2>&1 | tee "$RUNNER_TEMP/test-output.txt" || {
+              detail=$(tail -n 16 "$RUNNER_TEMP/test-output.txt" | tr '\r\n' '  ' | cut -c1-1500)
+              echo "::error title=Failed $1::$detail"
+              return 1
+            }
+          }
           python -m compileall -q scripts
-          python scripts/tests/test_autoswitch.py
-          python scripts/tests/test_overlay.py
-          python scripts/tests/test_input.py
-          python scripts/tests/test_operations.py
-          python scripts/tests/test_glass_control.py
-          python scripts/tests/test_background.py
-          python scripts/tests/test_safe.py
-          python scripts/tests/test_fingerprint.py
-          python scripts/tests/test_delta.py
+          check scripts/tests/test_autoswitch.py
+          check scripts/tests/test_overlay.py
+          check scripts/tests/test_input.py
+          check scripts/tests/test_operations.py
+          check scripts/tests/test_glass_control.py
+          check scripts/tests/test_background.py
+          check scripts/tests/test_safe.py
+          check scripts/tests/test_fingerprint.py
+          check scripts/tests/test_delta.py
           python scripts/run.py --version
           python scripts/run.py windows
 
