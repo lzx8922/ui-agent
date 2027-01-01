@@ -65,8 +65,9 @@ class Changes:
         structure, properties = _Structure(), _Properties()
         structure.signal = properties.signal = self.dirty
         scope = _UIA.TreeScope_Subtree
-        ids = (ctypes.c_long * 4)(_UIA.UIA_NamePropertyId, _UIA.UIA_IsEnabledPropertyId,
-                                  _UIA.UIA_IsOffscreenPropertyId, _UIA.UIA_AutomationIdPropertyId)
+        ids = (ctypes.c_long * 6)(_UIA.UIA_NamePropertyId, _UIA.UIA_IsEnabledPropertyId,
+                                  _UIA.UIA_IsOffscreenPropertyId, _UIA.UIA_AutomationIdPropertyId,
+                                  _UIA.UIA_ValueValuePropertyId, _UIA.UIA_ToggleToggleStatePropertyId)
         with ExitStack() as cleanup:
             api.AddStructureChangedEventHandler(root, scope, None, structure)
             cleanup.callback(api.RemoveStructureChangedEventHandler, root, structure)

@@ -157,6 +157,61 @@ class DeltaTests(unittest.TestCase):
         with patch.dict(sys.modules, {"tiktoken": None}), self.assertRaises(ValueError):
             delta.stats("old", "new")
 
+    def test_wait_invalid(self):
+        for delay in (-1, 16, float("inf"), float("nan"), True, None, "2"):
+            with self.assertRaises(ValueError):
+                delta.validate(dict(self.args, wait_change=delay))
+        for since in (None, "start"):
+            with self.assertRaises(ValueError):
+                delta.validate(dict(self.args, since=since, wait_change=1))
+
+    def test_wait_parser(self):
+        ns = cli.build_parser().parse_args(["tree", "--hwnd", "42", "--since",
+                                            self.cursor, "--wait-change", "1.5"])
+        self.assertEqual(ns.wait_change, 1.5)
+        schema = next(t for t in mcp.advertised_tools() if t["name"] == "ui_tree")
+        self.assertEqual(schema["inputSchema"]["properties"]["wait_change"]["maximum"], 15)
+
+    def test_wait_mcp_change(self):
+        def changed(*args, **kwargs):
+            self.tree[1].value = "done"
+
+        with patch.object(mcp, "SAFE", True), patch.object(mcp, "_target",
+                return_value=(self.win, self.tree)), patch.object(delta, "Changes") as cls:
+            watcher = cls.return_value.__enter__.return_value
+            watcher.worker = None
+            watcher.sleep.side_effect = changed
+            cursor = mcp.t_tree(dict(hwnd=42, since="start")).split()[1]
+            out = mcp.t_tree(dict(hwnd=42, since=cursor, wait_change=2))
+            self.assertTrue(out.startswith("DELTA "))
+            self.assertIn("done", out)
+            watcher.bind.assert_called_once_with(42)
+            cls.return_value.__exit__.assert_called_once()
+
+    def test_wait_timeout(self):
+        with patch.object(delta, "Changes") as cls, patch.object(delta.time, "monotonic",
+                side_effect=[0, 0, 0, 1, 1, 1]):
+            result = delta.watch(dict(self.args, wait_change=1),
+                                 lambda: (self.win, "tree", "SAME " + self.cursor))
+            self.assertEqual(result[1], "SAME " + self.cursor)
+            cls.return_value.__enter__.return_value.sleep.assert_called_once()
+
+    def test_wait_pid(self):
+        replies = iter([(self.win, "", "SAME x"), (dict(self.win, pid=9), "", "FULL y")])
+        with patch.object(delta, "Changes"), self.assertRaises(ValueError):
+            delta.watch(dict(self.args, wait_change=1), lambda: next(replies))
+
+    def test_wait_pause(self):
+        with patch.object(delta, "Changes") as cls, self.assertRaises(delta.control.Paused):
+            cls.return_value.__enter__.return_value.sleep.side_effect = lambda *a, **k: delta.control.pause()
+            delta.watch(dict(self.args, wait_change=1), lambda: (self.win, "", "SAME x"))
+
+    def test_wait_early(self):
+        with patch.object(delta.Changes, "bind") as bind:
+            out = delta.watch(dict(self.args, wait_change=1), lambda: (self.win, "", "FULL y"))
+            self.assertEqual(out[1], "FULL y")
+            bind.assert_not_called()
+
     def test_cli(self):
         ns = cli.build_parser().parse_args(["tree", "--hwnd", "42", "--since", "start"])
         with patch.object(cli.ops, "resolve", return_value=self.win), \

@@ -346,6 +346,10 @@ run.py screen --move-window "记事本"  # 立即把匹配标题的窗口搬到�
 run.py screen --json                 # JSON：monitors / config / effective_screen / resolution / guard / overlay / runtime
 ```
 
+### 等待控件树变化（v1.9.0）
+
+已有基线、需要等异步结果时，用 `tree --hwnd H --compact --since CURSOR --wait-change 2` 或 MCP `ui_tree(hwnd=H, compact=true, since=CURSOR, wait_change=2)`。保持视图参数一致，不要高频重发请求。首次用 `since=start` 且不带等待。默认立即读，等待上限 15 秒。通知只触发重新读取，超时仍相同返回 SAME。FULL 需要重建基线，不能把任意变化当作任务成功。已知目标条件时优先用 wait 或 expect。
+
 ### 增量读取（v1.8.0）
 
 - 预计连续读取同一窗口时，首次使用 `tree --hwnd H --compact --since start` 或 MCP `ui_tree(hwnd=H, compact=true, since="start")`。OpenCode 专用代理只用 `uia_ui_tree`。后续带回最近一次响应首行第二项游标，保持窗口和视图参数一致。单次查询可直接使用普通 tree。

@@ -284,20 +284,34 @@ def cmd_windows(ns) -> None:
         print(f"0x{w['hwnd']:08X} pid={w['pid']:<6} {w['class'][:22]:<22} {w['title'][:70]}{flag}{scr}")
 
 
+def _tree_header(meta, nodes):
+    return (f"window='{meta['window']}' hwnd=0x{meta['hwnd']:08X} "
+                f"pid={meta['pid']} nodes={meta['nodes']} walk={meta['walk_ms']}ms")
+
+
 def cmd_tree(ns) -> None:
     delta.validate(vars(ns))
     if ns.tokens and (ns.json or ns.markdown):
         raise ValueError("Token 统计仅支持文本树")
     if ns.since is not None:
-        win = ops.resolve(vars(ns), unique=True)
-        if not win:
-            raise ops.OperationError("未找到目标窗口")
         uia = UIA(timeout_ms=getattr(ns, "timeout", 2000))
-        nodes = ops.observe(win, vars(ns), _OPTS.get("mon"), uia)
-        safety.check_challenge(nodes)
-        O.target(win)
-    else:
-        uia, win, nodes = _open(ns)
+
+        def read():
+            win = ops.resolve(vars(ns), unique=True)
+            if not win:
+                raise ops.OperationError("未找到目标窗口")
+            nodes = ops.observe(win, vars(ns), _OPTS.get("mon"), uia)
+            safety.check_challenge(nodes)
+            O.target(win)
+            head = _tree_header(_meta(win, nodes, uia), nodes)
+            return (win, *delta.render(win, nodes, vars(ns), head, compact=ns.compact))
+
+        full, output = delta.watch(vars(ns), read)
+        if ns.tokens:
+            print(delta.stats(full, output), file=sys.stderr)
+        print(output)
+        return
+    uia, win, nodes = _open(ns)
     meta = _meta(win, nodes, uia)
     if ns.save:
         p = Path(ns.save)
@@ -308,8 +322,7 @@ def cmd_tree(ns) -> None:
     elif ns.markdown:
         print(to_markdown(nodes))
     else:
-        head = (f"window='{meta['window']}' hwnd=0x{meta['hwnd']:08X} "
-                f"pid={meta['pid']} nodes={meta['nodes']} walk={meta['walk_ms']}ms")
+        head = _tree_header(meta, nodes)
         full, output = delta.render(win, nodes, vars(ns), head, compact=ns.compact)
         if ns.tokens:
             print(delta.stats(full, output), file=sys.stderr)
@@ -661,6 +674,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sp = sub.add_parser("tree", help="打印某个窗口的控件树")
     tree_opts(sp)
+    sp.add_argument("--wait-change", type=float, default=0, help="带游标等待变化，最多 15 秒")
     sp.add_argument("--since", help="start 或上次控件树游标，仅支持明确的 hwnd")
     sp.add_argument("--tokens", action="store_true", help="离线统计文本树 Token，输出至 stderr")
     sp.set_defaults(func=cmd_tree)

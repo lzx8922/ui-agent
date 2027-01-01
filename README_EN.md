@@ -85,6 +85,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 
 ## Common commands
 
+### Wait for a tree change (v1.9.0)
+
+After obtaining a baseline with `--since start`, use `tree --hwnd H --compact --since CURSOR --wait-change 2` or pass `wait_change=2` to MCP ui_tree with the same view and cursor. The default is immediate. The wait budget is at most 15 seconds. Notifications trigger fresh reads with timed fallback. SAME means the final view matched the baseline. Verify the intended outcome separately. [Benchmark](references/watch-benchmark.md)
+
 ### Incremental UIA trees (v1.8.0)
 
 For repeated reads use `tree --hwnd H --compact --since start` or `ui_tree` with an explicit hwnd and since="start". Pass back the cursor from the previous response. FULL replaces the tree, DELTA replaces indexed lines and removes -# entries, SAME reuses the previous tree. Restart with start when context is lost. The cache stores digests for up to 32 snapshots, expires entries after 15 minutes and prunes on write. Every call still reads the current UIA tree. JSON, Markdown and file output are separate modes.
@@ -350,7 +354,7 @@ The code here was written from scratch and **does not copy source code from the 
 - **No plagiarism**: do not strip, hide or rewrite attribution / copyright notices and present this project — its code, docs or core design (UIA text-tree targeting, dual-monitor isolation & auto-switch, physical-input yielding and restoration) — in whole or in disguised form as your own original work for papers, competitions, project applications or software-copyright registration. Cite this repository when you reference it.
 - **Academic citation**: use GitHub's "Cite this repository" (see [`CITATION.cff`](CITATION.cff)), or:
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.8.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.9.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **Software copyright**: the author reserves the right to apply for computer-software copyright registration for this project and its future versions, and to assert rights against plagiarism and unattributed use. Report unattributed use or plagiarism via GitHub Issues or [@lzx8922](https://github.com/lzx8922).
 

@@ -2,6 +2,12 @@
 
 本项目遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [1.9.0] - 2027-01-01
+
+### Added
+- CLI tree --wait-change 与 MCP ui_tree.wait_change 在已有游标时按需等待变化，默认立即返回，等待预算最多 15 秒。订阅 UIA 事件、定时复查、检查暂停与进程身份，退出时释放订阅。
+- 六轮 Win32 对照实测，较 v1.8.0 每次返回后等待 200 ms 再查，工具调用从 28 次降至 6 次，控件树遍历从 28 次降至 18 次，等待参数和返回文本的 Token 合计减少 71.93%。见 references/watch-benchmark.md。结果不代表整场会话节省比例。
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

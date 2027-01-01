@@ -100,7 +100,7 @@ except Exception:
     _MON = None
 
 PROTOCOL = "2024-11-05"
-SERVER = {"name": "uiagent", "version": "1.8.0"}
+SERVER = {"name": "uiagent", "version": "1.9.0"}
 
 UIA_ = None
 
@@ -213,17 +213,19 @@ def t_windows(a):
 
 def t_tree(a):
     delta.validate(a)
-    if a.get("since") is not None and not SAFE:
-        win, nodes = ops.inspect_target(a, _MON)
-        safety.check_challenge(nodes)
-        O.target(win)
-    else:
-        win, nodes = _target(a)
-    if a.get("json"):
-        return _header(win, nodes) + "\n" + to_json(nodes)
-    _, output = delta.render(win, nodes, a, _header(win, nodes),
-                             compact=bool(a.get("compact", True)))
-    return output
+    def read():
+        if a.get("since") is not None and not SAFE:
+            win, nodes = ops.inspect_target(a, _MON)
+            safety.check_challenge(nodes)
+            O.target(win)
+        else:
+            win, nodes = _target(a)
+        head = _header(win, nodes)
+        if a.get("json"):
+            return win, None, head + "\n" + to_json(nodes)
+        return (win, *delta.render(win, nodes, a, head, compact=bool(a.get("compact", True))))
+
+    return delta.watch(a, read)[1]
 
 
 def t_find(a):
@@ -326,6 +328,7 @@ TOOLS = [
                        "这是替代截图的主要手段，序号可直接给 ui_act 用。",
         "inputSchema": {"type": "object", "properties": {
             "hwnd": {"type": "integer", "minimum": 1},
+            "wait_change": {"type": "number", "minimum": 0, "maximum": 15, "description": "传上次游标等待变化，超时返回最后复查结果。单位秒。"},
             "since": {"type": "string", "description": "必须指定 hwnd。首次 start，后续传上次返回的游标。FULL 替换全部，DELTA 替换节点及删除 -#，SAME 无变化。"},
             "window": {"type": "string", "description": "窗口标题子串或正则；省略则用前台窗口"},
             "pid": {"type": "integer"},

@@ -83,6 +83,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1 -SelfT
 
 ## 常用命令
 
+### 等待控件树变化（v1.9.0）
+
+[六轮实测与原始记录](references/watch-benchmark.md)
+
+已有基线、需要等异步结果时，用 `tree --hwnd H --compact --since CURSOR --wait-change 2` 或 MCP `ui_tree(hwnd=H, compact=true, since=CURSOR, wait_change=2)`。保持视图参数一致，不要高频重发请求。首次用 `since=start` 且不带等待。默认立即读，等待上限 15 秒。通知只触发重新读取，超时仍相同返回 SAME。FULL 需要重建基线，不能把任意变化当作任务成功。已知目标条件时优先用 wait 或 expect。
+
 ### 增量读取（v1.8.0）
 
 - 预计连续读取同一窗口时，首次使用 `tree --hwnd H --compact --since start` 或 MCP `ui_tree(hwnd=H, compact=true, since="start")`。OpenCode 专用代理只用 `uia_ui_tree`。后续带回最近一次响应首行第二项游标，保持窗口和视图参数一致。单次查询可直接使用普通 tree。
@@ -371,7 +377,7 @@ ui-agent/
   项目申报、软件著作权登记或其他成果；引用本项目请注明来源与仓库链接。
 - **学术引用**：写论文 / 报告引用本项目时，可直接使用 GitHub 的「Cite this repository」（见 [`CITATION.cff`](CITATION.cff)），或按以下格式：
 
-  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.8.0) [Computer software]. https://github.com/lzx8922/ui-agent
+  > lzx8922. (2026). *ui-agent: Windows UI Automation as text for AI agents* (Version 1.9.0) [Computer software]. https://github.com/lzx8922/ui-agent
 
 - **软件著作权**：作者保留就本项目及其后续版本申请计算机软件著作权登记，并就抄袭、未署名使用等行为主张权利的权利。
   发现未署名使用或抄袭，请通过 GitHub Issues 或 [@lzx8922](https://github.com/lzx8922) 联系。

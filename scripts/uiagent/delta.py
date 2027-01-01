@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import screen
+from . import screen, control
+from .events import Changes
 from .render import to_text
 
 TTL = 900
@@ -25,6 +26,11 @@ def digest(data):
 
 def validate(args):
     since = args.get("since")
+    delay = args.get("wait_change", 0)
+    if type(delay) not in (int, float) or not 0 <= delay <= 15:
+        raise ValueError("wait_change 必须为 0 到 15 秒")
+    if delay and since in (None, "start"):
+        raise ValueError("等待变化需要上次读取的游标")
     if since is None:
         return
     if not isinstance(since, str) or (since != "start" and not KEY.fullmatch(since)):
@@ -33,6 +39,40 @@ def validate(args):
         raise ValueError("增量读取必须指定 hwnd")
     if any(args.get(k) for k in ("save", "markdown", "json")):
         raise ValueError("增量只支持文本树，不能同时导出其他格式")
+
+
+def watch(args, read):
+    """Return the first verified change, or the final fresh read at timeout."""
+    validate(args)
+    delay = args.get("wait_change", 0)
+    if not delay:
+        return read()[1:]
+    end = time.monotonic() + delay
+    with Changes() as events:
+        owner = None
+        while True:
+            control.check()
+            started = time.monotonic()
+            win, full, output = read()
+            control.check()
+            if not win.get("pid") or win["hwnd"] != args["hwnd"]:
+                raise ValueError("无法确认等待窗口")
+            if owner is None:
+                owner = win["pid"]
+            if owner != win["pid"]:
+                raise ValueError("等待期间窗口进程已改变")
+            if not output.startswith("SAME "):
+                return full, output
+            left = end - time.monotonic()
+            if left <= 0:
+                return full, output
+            if events.worker is None:
+                events.bind(win["hwnd"])
+            events.sleep(min(left, 1.0), fallback=0.35)
+            # Bound re-reads on noisy providers without delaying the deadline.
+            remaining = min(end, started + 0.1) - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
 
 
 def _load(folder, cursor, scope):

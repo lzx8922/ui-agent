@@ -2,12 +2,16 @@
 name: ui-agent
 description: 'Read and operate the Windows desktop GUI without screenshots — enumerate top-level windows, dump an app''s UI Automation control tree as compact text, locate controls by name/role/auto-id, act via UIA patterns (click, toggle, expand, set-value), send keystrokes and CJK text, diff snapshots and watch changes. Supports dual-monitor isolation: pin automation to one screen (screen --set auto/1/2), auto-move target windows there, refuse user-screen windows, yield while the user is active, and auto-switch to the other monitor when the user takes over the preferred screen (fullscreen video, media player, foreground window), switching back when free. Use whenever a task must drive a Windows program that has no API or CLI, when you would otherwise screenshot and guess pixel coordinates, when the user says 点击屏幕 / 操作窗口 / 读界面 / 自动化桌面软件 / 帮我点一下 / 填表 / 点按钮 / 等弹窗 / 看看窗口里有什么, or asks to 只在一块屏幕上操作 / 不要动另一块屏 / 双屏隔离. Prefer over vision-based screen control for Win32, WinUI, UWP and WPF apps.'
 metadata:
-  version: "1.8.0"
+  version: "1.9.0"
   platform: "Windows 10 / 11"
   requires: "Python 3.9+, comtypes"
 ---
 
 # ui-agent — 把 Windows 界面读成文本树
+
+### 等待控件树变化（v1.9.0）
+
+已有基线、需要等异步结果时，用 `tree --hwnd H --compact --since CURSOR --wait-change 2` 或 MCP `ui_tree(hwnd=H, compact=true, since=CURSOR, wait_change=2)`。保持视图参数一致，不要高频重发请求。首次用 `since=start` 且不带等待。默认立即读，等待上限 15 秒。通知只触发重新读取，超时仍相同返回 SAME。FULL 需要重建基线，不能把任意变化当作任务成功。已知目标条件时优先用 wait 或 expect。
 
 ### 增量读取（v1.8.0）
 
